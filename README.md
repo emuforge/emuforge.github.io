@@ -6,7 +6,7 @@ Makes <https://emuforge.org> from the [hub](https://github.com/emuforge/hub)'s
 
 | Address | What |
 |---|---|
-| `/` | the emulators |
+| `/` | what emuforge is, how to start with the harness, and a card for each emulator |
 | `/emulators/<emulator>/` | an emulator |
 | `/emulators/<emulator>/docs/` | its documentation, with search |
 | `/emulators/<emulator>/compatibility/` | its games, with search |

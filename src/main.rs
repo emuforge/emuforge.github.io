@@ -240,7 +240,7 @@ fn page(title: &str, about: &str, main: &str) -> String {
         head: ICON,
         header: &format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
-             <nav aria-label=\"Site\"><a href=\"/\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>"
+             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>"
         ),
         main,
         footer: "",
@@ -358,28 +358,68 @@ fn logo(id: &str, brand: &Brand) -> String {
     }
 }
 
+/// The top of the first page: what emuforge is, and how to start. The harness
+/// answers everything else, so this has no more than what gets people there.
+const INTRO: &str = r#"<div class="intro"><div>
+<h1>Emulators built and maintained with agents</h1>
+<p class="lead">emuforge is a family of open source emulators in Rust. People and their AI agents build, test and maintain them together.</p>
+<p>It is here to show, with working emulators, that this is a good way to make software and belongs in open source.</p>
+<ul class="points">
+<li><b>Games keep running.</b> A change that breaks a game is the worst kind of bug. Test results are public, for each game.</li>
+<li><b>Modest hardware is enough.</b> Speed is measured, not assumed.</li>
+<li><b>Credit comes with the code.</b> We port established emulators where their license allows it, and credit their authors.</li>
+</ul>
+</div>
+<section class="box" id="start">
+<h2>Get started</h2>
+<p>Clone the harness, which has the project's guides and tools, and start your agent in it:</p>
+<pre class="run"><code>git clone https://github.com/emuforge/harness
+cd harness
+claude</code></pre>
+<p class="dim">That starts Claude Code. Any agent that reads <code>AGENTS.md</code> works.</p>
+<p>Then ask it anything about emuforge, or say what to work on:</p>
+<ul class="say">
+<li>What is emuforge, and how can I help?
+<li>What needs doing?
+<li>Run my games and tell me what broke.
+<li>Fix what stops the most games.
+<li>Start an emulator for another console.
+</ul>
+<p class="dim">To ask questions, that is all you need. To work on something, run <code>./harness doctor</code> to see what else to install. <a href="https://github.com/emuforge/harness#readme">More about the harness</a>, which also works without an agent.</p>
+</section></div>
+"#;
+
 fn home(all: &[(&Everything, Brand)]) -> String {
-    let mut main = String::from(
-        "<h1>Emulators built and maintained with agents</h1><p>People and their AI agents work on these emulators together. The goals are games that run well on modest hardware, and updates that do not break them. Each emulator keeps a public record of what its games do.</p>",
-    );
+    let mut main =
+        format!("{INTRO}<h2 class=\"part\" id=\"emulators\">Emulators</h2><ul class=\"cards\">\n");
     for (e, brand) in all {
-        let s = &e.summary;
-        let _ = write!(
-            main,
-            "<section class=\"box\"><h2><a href=\"/emulators/{id}/\">{logo}</a> <span class=\"dim\">{}</span></h2><p>{}</p><p><a href=\"/emulators/{id}/compatibility/\">{} games</a>, {} tested</p></section>",
-            esc(&s.emulator.system_name),
-            esc(&s.emulator.about),
-            s.titles,
-            s.tested,
-            id = esc(&s.emulator.id),
-            logo = logo(&s.emulator.id, brand),
-        );
+        main.push_str(&card(e, brand));
     }
-    main.push_str("<h2>Add an emulator</h2><p>Every emulator here uses the same formats, tests and workflows. <a href=\"https://github.com/emuforge/forge#adding-an-emulator\">How to add one</a>.</p>");
+    main.push_str("</ul>");
     page(
         "emuforge",
-        "Emulators built and maintained by people with AI agents, with a public record of what their games do.",
+        "Open source emulators in Rust, built and maintained by people and their AI agents. Clone the harness, start your agent, and ask or build.",
         &main,
+    )
+}
+
+/// An emulator on the first page. All of the card goes to its site, except
+/// for the link to its games.
+fn card(e: &Everything, brand: &Brand) -> String {
+    let s = &e.summary;
+    let id = esc(&s.emulator.id);
+    let games = if s.tested == 0 {
+        "<span class=\"dim\">No results yet</span>".to_owned()
+    } else {
+        let of = if s.tested == s.titles { String::new() } else { format!(" of {}", s.titles) };
+        let games = if s.titles == 1 { "game" } else { "games" };
+        format!("<a href=\"/emulators/{id}/compatibility/\">{}{of} {games} tested</a>", s.tested)
+    };
+    format!(
+        "<li><a class=\"to\" href=\"/emulators/{id}/\">{}</a><h3>{}</h3><p>{}</p><p class=\"games\">{games}</p></li>\n",
+        logo(&s.emulator.id, brand),
+        esc(&s.emulator.system_name),
+        esc(&s.emulator.about),
     )
 }
 
@@ -735,6 +775,40 @@ pub mod tests {
         assert!(html.contains("No results yet."));
         assert!(!html.contains("/assets/search.js") && !html.contains("id=\"find\""));
         assert!(!overview(&e, &Brand::default()).contains("Find a game"));
+    }
+
+    #[test]
+    fn the_first_page_says_how_to_start_and_then_has_a_card_for_each_emulator() {
+        let e = emulator();
+        let html = home(&[(&e, Brand::default()), (&e, Brand::default())]);
+        let start = html.find("git clone https://github.com/emuforge/harness").unwrap();
+        assert!(start < html.find("class=\"cards\"").unwrap());
+        assert_eq!(html.matches("<a class=\"to\" href=\"/emulators/emu/\">").count(), 2);
+        for part in ["start", "emulators"] {
+            assert!(html.contains(&format!("href=\"/#{part}\"")));
+            assert!(html.contains(&format!("id=\"{part}\"")));
+        }
+    }
+
+    #[test]
+    fn a_card_says_how_many_games_were_tested() {
+        let mut e = emulator();
+        assert!(card(&e, &Brand::default()).contains("No results yet"));
+        for (titles, tested, says) in
+            [(1, 1, ">1 game tested<"), (9, 9, ">9 games tested<"), (9, 4, ">4 of 9 games tested<")]
+        {
+            (e.summary.titles, e.summary.tested) = (titles, tested);
+            assert!(card(&e, &Brand::default()).contains(says), "{says}");
+        }
+    }
+
+    #[test]
+    fn a_card_cannot_have_markup_from_an_emulator() {
+        let mut e = emulator();
+        e.summary.emulator.system_name = "<script>".into();
+        e.summary.emulator.about = "<img>".into();
+        let html = card(&e, &Brand::default());
+        assert!(html.contains("&lt;script&gt;") && html.contains("&lt;img&gt;"));
     }
 
     #[test]

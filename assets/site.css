@@ -15,7 +15,16 @@ main.w{padding-bottom:64px}h1{font-size:32px;line-height:1.2;margin:24px 0 8px;t
 .home{margin-left:auto}.home img{display:block;height:30px;width:auto}
 .lead{font-size:20px}.go{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0}.go a{padding:10px 18px;border:2px solid var(--main);border-radius:8px;color:var(--ink);font-weight:600;text-decoration:none}.go .main{background:var(--main);color:var(--on-main)}.go a:hover{text-decoration:underline;text-underline-offset:4px}
 .box{background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:16px;margin:16px 0}.box h2,.box p:first-child{margin-top:0}.box p:last-child{margin-bottom:0}
-.logo{display:block;height:88px;width:auto}h2 .logo{height:64px;margin-bottom:8px}
+.logo{display:block;height:88px;width:auto}.cards .logo{height:64px}
+.intro{display:grid;grid-template-columns:minmax(0,1fr);gap:24px 48px;margin:24px 0 48px}.intro h1{margin-top:0}.intro .box{margin:0}.points{list-style:none;margin:24px 0 0;padding:0}.points li{margin:16px 0 0}.points b{display:block}
+.run{margin:12px 0;padding:12px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);overflow-x:auto}.run code{font-size:14px;overflow-wrap:normal;line-height:1.7;user-select:all}
+.say{list-style:none;margin:12px 0;padding:0}.say li{margin:4px 0;padding-left:12px;border-left:3px solid var(--hot)}
+.part{font-size:26px;margin:0 0 16px}
+.cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));gap:16px}
+.cards li{position:relative;display:flex;flex-direction:column;align-items:flex-start;background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:16px}.cards li:hover{border-color:var(--link)}.cards h3{font-size:18px;margin:16px 0 0}.cards p{margin:4px 0 0}
+.cards .to{color:var(--ink);font-size:28px;font-weight:700;line-height:64px;text-decoration:none}.cards .to::after{content:"";position:absolute;inset:0;border-radius:10px}.cards .to:focus-visible{outline:0}.cards .to:focus-visible::after{outline:2px solid var(--hot);outline-offset:2px}
+.cards .games{margin-top:auto;padding-top:12px}.games a{position:relative}
+@media(min-width:860px){.intro{grid-template-columns:minmax(0,1fr) minmax(0,460px);align-items:start}.intro h1{font-size:40px}}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px;margin:24px 0}.facts div{border-top:3px solid var(--main);padding-top:8px}.facts b{display:block;font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums}
 .s{white-space:nowrap}.s::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--c);border:2px solid var(--c)}
 .in-game{--c:var(--in-game)}.responds{--c:var(--responds)}.starts{--c:var(--starts)}.stops{--c:var(--stops)}.none{--c:var(--none)}.broke{--c:var(--broke)}.untested{--c:var(--untested)}.s.untested::before{background:none}
