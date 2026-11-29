@@ -1,5 +1,7 @@
 //! Makes emuforge.org from the hub's `site.json`: `site SITE.JSON OUT`.
 //!
+//! OUT may already have the emulators' logos (`tools/logos.sh`).
+//!
 //! Every page is a file that works without scripts; the search and the
 //! filters of a list need one. Names can come from strangers, so all text
 //! is escaped, and no page allows a script but the site's own.
@@ -57,10 +59,15 @@ fn main() -> ExitCode {
 }
 
 fn build(all: &[Everything], out: &Path) -> Result<usize, String> {
-    let mut pages = vec![(String::new(), home(all))];
+    let logos: BTreeSet<&str> = all
+        .iter()
+        .map(|e| e.summary.emulator.id.as_str())
+        .filter(|id| out.join(format!("logos/{id}.png")).is_file())
+        .collect();
+    let mut pages = vec![(String::new(), home(all, &logos))];
     for e in all {
         let base = format!("emulators/{}/", e.summary.emulator.id);
-        pages.push((base.clone(), overview(e)));
+        pages.push((base.clone(), overview(e, &logos)));
         pages.push((format!("{base}compatibility/"), list(e)));
         pages.push((format!("{base}compatibility/problems/"), problems(e)));
         for title in &e.titles {
@@ -185,7 +192,17 @@ fn sub(e: &Everything, here: &str) -> String {
     html + "</nav>"
 }
 
-fn home(all: &[Everything]) -> String {
+/// An emulator's logo, or its name when it has none.
+fn logo(id: &str, logos: &BTreeSet<&str>) -> String {
+    let name = esc(id);
+    if logos.contains(id) {
+        format!("<img class=\"logo\" src=\"/logos/{name}.png\" alt=\"{name}\">")
+    } else {
+        name
+    }
+}
+
+fn home(all: &[Everything], logos: &BTreeSet<&str>) -> String {
     let mut main = String::from(
         "<h1>Emulators built and maintained with agents</h1><p>People and their AI agents work on these emulators together. The goals are games that run well on modest hardware, and updates that do not break them. Each emulator keeps a public record of what its games do.</p>",
     );
@@ -193,12 +210,13 @@ fn home(all: &[Everything]) -> String {
         let s = &e.summary;
         let _ = write!(
             main,
-            "<section class=\"box\"><h2><a href=\"/emulators/{id}/\">{id}</a> <span class=\"dim\">{}</span></h2><p>{}</p><p><a href=\"/emulators/{id}/compatibility/\">{} games</a>, {} tested</p></section>",
+            "<section class=\"box\"><h2><a href=\"/emulators/{id}/\">{logo}</a> <span class=\"dim\">{}</span></h2><p>{}</p><p><a href=\"/emulators/{id}/compatibility/\">{} games</a>, {} tested</p></section>",
             esc(&s.emulator.system_name),
             esc(&s.emulator.about),
             s.titles,
             s.tested,
             id = esc(&s.emulator.id),
+            logo = logo(&s.emulator.id, logos),
         );
     }
     main.push_str("<h2>Add an emulator</h2><p>Every emulator here uses the same formats, tests and workflows. <a href=\"https://github.com/emuforge/forge#adding-an-emulator\">How to add one</a>.</p>");
@@ -210,13 +228,14 @@ fn home(all: &[Everything]) -> String {
     )
 }
 
-fn overview(e: &Everything) -> String {
+fn overview(e: &Everything, logos: &BTreeSet<&str>) -> String {
     let s = &e.summary;
     let id = esc(&s.emulator.id);
     let mut main = sub(e, &format!("/emulators/{}/", s.emulator.id));
     let _ = write!(
         main,
-        "<h1>{id}</h1><p>{}</p><p><a href=\"https://github.com/{source}/releases\">Download a build</a> or <a href=\"{}\">read the documentation</a>.</p><h2>Compatibility</h2>",
+        "<h1>{}</h1><p>{}</p><p><a href=\"https://github.com/{source}/releases\">Download a build</a> or <a href=\"{}\">read the documentation</a>.</p><h2>Compatibility</h2>",
+        logo(&s.emulator.id, logos),
         esc(&s.emulator.about),
         esc(&s.emulator.docs),
         source = esc(&s.emulator.source),
@@ -455,6 +474,12 @@ mod tests {
         assert_eq!(name(&entry(Some(Stage::Nothing), Some(Outcome::Fatal))), "none");
         let broke = Entry { broke: true, ..entry(Some(Stage::InGame), running) };
         assert_eq!(name(&broke), "broke");
+    }
+
+    #[test]
+    fn an_emulator_without_a_logo_has_its_name() {
+        assert_eq!(logo("emu", &BTreeSet::new()), "emu");
+        assert!(logo("emu", &BTreeSet::from(["emu"])).contains("alt=\"emu\""));
     }
 
     #[test]

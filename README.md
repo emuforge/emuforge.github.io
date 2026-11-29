@@ -22,10 +22,13 @@ site like a repository.
   filters need one.
 - Names can come from strangers. All text is escaped, and the pages allow no
   script or picture from elsewhere.
-- Nothing here names an emulator. Adding one changes nothing.
+- Nothing here names an emulator. Adding one changes nothing. Its logo is
+  `assets/logo/<emulator>-text.svg` in its own repository, drawn to a PNG at
+  each build.
 
 ```
 curl -fsSLo site.json https://emuforge.org/hub/api/v1/site.json
+tools/logos.sh site.json site
 cargo run --release -- site.json site && cp -r assets site/assets
 python3 -m http.server -d site
 ```
