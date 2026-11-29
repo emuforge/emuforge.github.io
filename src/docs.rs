@@ -1,0 +1,199 @@
+//! An emulator's documentation: a section of its site, made from the
+//! Markdown in its repository (`tools/docs.sh`, and forge's `forge-docs`).
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+
+use forge_docs::{Book, Item, Source};
+use forge_lab::api::Everything;
+
+use crate::{Brand, Page, Script, esc};
+
+/// An emulator's documentation, and the commit it is from.
+pub struct Docs {
+    book: Book,
+    commit: String,
+}
+
+/// Where an emulator's documentation is.
+pub fn base(id: &str) -> String {
+    format!("/emulators/{id}/docs/")
+}
+
+impl Docs {
+    /// What was fetched to `dir` for an emulator, if it has any. What is
+    /// wrong with it is said, and does not stop the site.
+    pub fn of(id: &str, repository: &str, dir: &Path) -> Option<Self> {
+        let commit = fs::read_to_string(dir.join(id).join("commit")).ok()?.trim().to_owned();
+        let source = Source { base: &base(id), repository, commit: &commit };
+        match Book::load(&dir.join(id).join("docs"), &source) {
+            Ok(book) => {
+                // As a quoted string, which is always one line.
+                book.problems.iter().for_each(|line| eprintln!("{id}: {line:?}"));
+                Some(Self { book, commit })
+            }
+            Err(why) => {
+                eprintln!("{id}: no documentation: {why:?}");
+                None
+            }
+        }
+    }
+
+    /// Writes what is not a page: the pictures, and what the search looks in.
+    pub fn write(&self, id: &str, from: &Path, out: &Path) -> Result<(), String> {
+        let to = out.join(base(id).trim_start_matches('/'));
+        for picture in &self.book.pictures {
+            let file = to.join(picture);
+            file.parent()
+                .map_or(Ok(()), fs::create_dir_all)
+                .and_then(|()| fs::copy(from.join(id).join("docs").join(picture), &file))
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+        let file = to.join("search.json");
+        fs::create_dir_all(&to)
+            .and_then(|()| fs::write(&file, self.index(id)))
+            .map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    /// Every heading, with its text.
+    fn index(&self, id: &str) -> String {
+        let base = base(id);
+        let all: Vec<_> = self
+            .book
+            .pages
+            .iter()
+            .flat_map(|page| page.sections.iter().map(move |s| (page, s)))
+            .map(|(page, s)| {
+                serde_json::json!({
+                    "page": page.title, "title": s.title, "text": s.text,
+                    "url": format!("{base}{}#{}", page.path, s.id),
+                })
+            })
+            .collect();
+        serde_json::Value::from(all).to_string()
+    }
+
+    /// Its pages: where each one is, and its HTML.
+    pub fn pages(&self, e: &Everything, brand: &Brand) -> Vec<(String, String)> {
+        let emulator = &e.summary.emulator;
+        let (base, source) = (base(&emulator.id), esc(&emulator.source));
+        let pages = &self.book.pages;
+        let mut all = Vec::new();
+        for (n, page) in pages.iter().enumerate() {
+            let here = format!("{base}{}", page.path);
+            let mut turn = String::new();
+            for (rel, name, other) in [
+                ("prev", "Previous", n.checked_sub(1).and_then(|n| pages.get(n))),
+                ("next", "Next", pages.get(n + 1)),
+            ] {
+                if let Some(other) = other {
+                    let _ = write!(
+                        turn,
+                        "<a class=\"{rel}\" rel=\"{rel}\" href=\"{base}{}\"><small>{name}</small>{}</a>",
+                        esc(&other.path),
+                        esc(&other.title)
+                    );
+                }
+            }
+            let commit = esc(&self.commit);
+            let main = format!(
+                "<div class=\"docs\"><aside><div id=\"find\" data-index=\"{base}search.json\" hidden><input id=\"q\" type=\"search\" placeholder=\"Search\" aria-label=\"Search the documentation\" autocomplete=\"off\"><p id=\"count\" class=\"dim\" role=\"status\"></p></div>\
+                 <details><summary>Contents</summary><nav aria-label=\"Documentation\">{}</nav></details></aside>\
+                 <div><ul id=\"hits\" hidden></ul><div id=\"article\"><article>{}</article><nav class=\"turn\" aria-label=\"Previous and next page\">{turn}</nav>\
+                 <p class=\"dim\">From commit <a href=\"https://github.com/{source}/commit/{commit}\"><code>{commit}</code></a>. <a href=\"https://github.com/{source}/edit/main/docs/{}\">Edit this page</a></p></div></div></div>",
+                self.contents(&base, n),
+                page.html,
+                esc(&page.file),
+            );
+            let title = if n == 0 {
+                format!("{} documentation", emulator.id)
+            } else {
+                format!("{} | {} documentation", page.title, emulator.id)
+            };
+            let html =
+                Page { e, brand, here: &here, title: &title, about: "", script: Script::Docs }
+                    .html(&main);
+            all.push((here.trim_start_matches('/').to_owned(), html));
+        }
+        all
+    }
+
+    /// The links to every page. `here` is the current one.
+    fn contents(&self, base: &str, here: usize) -> String {
+        let mut html = String::new();
+        let mut open = false;
+        for item in &self.book.contents {
+            match item {
+                Item::Part(name) => {
+                    html.push_str(if open { "</ul>" } else { "" });
+                    open = false;
+                    let _ = write!(html, "<h2>{}</h2>", esc(name));
+                }
+                Item::Page { index, depth } => {
+                    html.push_str(if open { "" } else { "<ul>" });
+                    open = true;
+                    let page = &self.book.pages[*index];
+                    let current = if *index == here { " aria-current=\"page\"" } else { "" };
+                    let under = if *depth > 0 { " class=\"under\"" } else { "" };
+                    let _ = write!(
+                        html,
+                        "<li{under}><a href=\"{base}{}\"{current}>{}</a>",
+                        esc(&page.path),
+                        esc(&page.title)
+                    );
+                }
+            }
+        }
+        html + if open { "</ul>" } else { "" }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_documentation_is_a_section_of_the_emulators_site() {
+        let dir = std::env::temp_dir().join(format!("site-docs-{}", std::process::id()));
+        let docs = dir.join("emu/docs");
+        fs::create_dir_all(docs.join("hw")).unwrap();
+        for (file, text) in [
+            ("docs/SUMMARY.md", "[emu](README.md)\n\n# A & B\n\n- [<b>CPU](hw/cpu.md)\n"),
+            ("docs/README.md", "# emu\n\n[CPU](hw/cpu.md) ![x](a.png)"),
+            ("docs/hw/cpu.md", "# CPU\n\nwords\n\n<script>alert(1)</script>"),
+            ("docs/a.png", "png"),
+            ("commit", "0123456789ab\n"),
+        ] {
+            fs::write(dir.join("emu").join(file), text).unwrap();
+        }
+        let e = crate::tests::emulator();
+        assert!(Docs::of("other", "o/r", &dir).is_none());
+        let made = Docs::of("emu", "o/r", &dir).unwrap();
+        made.write("emu", &dir, &dir.join("out")).unwrap();
+        let brand = Brand { docs: Some(made), ..Brand::default() };
+        let pages = brand.docs.as_ref().unwrap().pages(&e, &brand);
+        let out = dir.join("out/emulators/emu/docs");
+        let index = fs::read_to_string(out.join("search.json")).unwrap();
+        let picture = out.join("a.png").is_file();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(picture);
+        assert!(index.contains("\"url\":\"/emulators/emu/docs/hw/cpu/#cpu\""));
+        let paths: Vec<_> = pages.iter().map(|(path, _)| &**path).collect();
+        assert_eq!(paths, ["emulators/emu/docs/", "emulators/emu/docs/hw/cpu/"]);
+        for (_, html) in &pages {
+            assert_eq!(
+                crate::tests::header(html),
+                crate::tests::header(&crate::overview(&e, &brand))
+            );
+            assert!(html.contains("<a href=\"/emulators/emu/docs/\" aria-current="));
+            assert!(html.contains("<h2>A &amp; B</h2>"));
+            assert!(html.contains("connect-src 'self'"));
+            assert!(html.contains("o/r/commit/0123456789ab"));
+            assert!(!html.contains("<script>") && !html.contains("<b>CPU"));
+        }
+        assert!(pages[0].1.contains("rel=\"next\" href=\"/emulators/emu/docs/hw/cpu/\""));
+        assert!(pages[1].1.contains("o/r/edit/main/docs/hw/cpu.md"));
+    }
+}

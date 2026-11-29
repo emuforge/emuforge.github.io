@@ -1,25 +1,26 @@
 # emuforge.org
 
 Makes <https://emuforge.org> from the [hub](https://github.com/emuforge/hub)'s
-`site.json`. How it fits with the other repositories is in
+`site.json`, and each emulator's logo and `docs` folder. How it fits with the other repositories is in
 [forge](https://github.com/emuforge/forge#how-it-fits-together).
 
 | Address | What |
 |---|---|
 | `/` | the emulators |
 | `/emulators/<emulator>/` | an emulator |
+| `/emulators/<emulator>/docs/` | its documentation, with search |
 | `/emulators/<emulator>/compatibility/` | its games, with search |
 | `/emulators/<emulator>/compatibility/<id>/` | a game |
 | `/emulators/<emulator>/compatibility/problems/` | what stops games |
 
 This repository has the organisation's domain, so every other repository's
-Pages is under it: `/<emulator>/` is an emulator's documentation, `/hub/` the
-API, and `/<emulator>-compatibility/` its pictures. They are all one origin:
+Pages is under it: `/hub/` is the API, and `/<emulator>-compatibility/` an
+emulator's pictures. They are all one origin:
 **keep no sign-in or secret in a browser here**, and name no page of this
 site like a repository.
 
-- Every page is a file that works without scripts. Only the search and the
-  filters need one.
+- Every page is a file that works without scripts. Only the searches and the
+  filters need one. The documentation's fetches `search.json` when it is used.
 - Names can come from strangers. All text is escaped, and the pages allow no
   script or picture from elsewhere.
 - **An emulator's pages are its own site,** and not emuforge's with another
@@ -27,6 +28,13 @@ site like a repository.
   All of them have the same header, with emuforge's logo at the top right as
   the link back. The rule is in the harness
   ([logos](https://github.com/emuforge/harness/blob/main/guides/logos.md#its-pages)).
+- **Documentation is a section of the emulator's site.** Its repository has only
+  the Markdown. [`tools/docs.sh`](tools/docs.sh) fetches all of an emulator's
+  `docs` from one commit, which each page names, and forge's
+  [`forge-docs`](https://github.com/emuforge/forge/tree/main/crates/forge-docs)
+  makes the HTML, with no markup of the page's own. What is wrong with a page is
+  said in the build, and the site is still made. When `docs` cannot be fetched,
+  the build fails and the published site stays.
 - Nothing here names an emulator. Adding one changes nothing. Its logo and
   icon are `assets/logo/<emulator>-text.svg` and `-icon.svg` in its own
   repository, drawn to PNGs at each build. Its colours are read from
@@ -36,7 +44,8 @@ site like a repository.
 ```
 curl -fsSLo site.json https://emuforge.org/hub/api/v1/site.json
 tools/logos.sh site.json logos site
-cargo run --release -- site.json logos site && cp -r assets site/assets
+tools/docs.sh site.json docs    # or put your own in docs/<emulator>/docs, and any word in docs/<emulator>/commit
+cargo run --release -- site.json logos docs site && cp -r assets site/assets
 python3 -m http.server -d site
 ```
 
