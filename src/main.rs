@@ -415,10 +415,12 @@ fn overview(e: &Everything, brand: &Brand) -> String {
         }
         _ => main.push_str("<p>No results yet.</p>"),
     }
-    let _ = write!(
-        main,
-        "<p><a href=\"/emulators/{id}/compatibility/\">Find a game</a> or see <a href=\"/emulators/{id}/compatibility/problems/\">what stops games</a>.</p>"
-    );
+    if !e.titles.is_empty() {
+        let _ = write!(
+            main,
+            "<p><a href=\"/emulators/{id}/compatibility/\">Find a game</a> or see <a href=\"/emulators/{id}/compatibility/problems/\">what stops games</a>.</p>"
+        );
+    }
     Page {
         e,
         brand,
@@ -433,6 +435,17 @@ fn overview(e: &Everything, brand: &Brand) -> String {
 fn list(e: &Everything, brand: &Brand) -> String {
     let s = &e.summary;
     let base = format!("/emulators/{}/compatibility/", s.emulator.id);
+    let about = format!(
+        "Which {} games run on {}, with pictures and test results.",
+        s.emulator.system_name, s.emulator.id
+    );
+    let title = format!("{} compatibility", s.emulator.id);
+    // Nothing to search yet
+    if e.titles.is_empty() {
+        let main = "<h1>Does your game run?</h1><p>No results yet. They come from people who run their own games, and the <a href=\"https://github.com/emuforge/harness\">harness</a> says how.</p>";
+        return Page { e, brand, here: &base, title: &title, about: &about, script: Script::None }
+            .html(main);
+    }
     let mut main = String::new();
     main.push_str("<h1>Does your game run?</h1><div id=\"find\" hidden><input id=\"q\" type=\"search\" placeholder=\"Name, initials or title ID\" aria-label=\"Find a game\" autocomplete=\"off\"><div class=\"bar\">");
     for (class, name, about) in STATES {
@@ -477,11 +490,6 @@ fn list(e: &Everything, brand: &Brand) -> String {
         let _ = write!(main, "<dt><span class=\"s {class}\">{name}</span><dd>{about}");
     }
     main.push_str("</dl>");
-    let about = format!(
-        "Which {} games run on {}, with pictures and test results.",
-        s.emulator.system_name, s.emulator.id
-    );
-    let title = format!("{} compatibility", s.emulator.id);
     Page { e, brand, here: &base, title: &title, about: &about, script: Script::Titles }.html(&main)
 }
 
@@ -715,6 +723,18 @@ pub mod tests {
             assert!(!html.contains("/logos/"));
             assert!(html.find("class=\"name\"") < html.find("/assets/emuforge-text"));
         }
+    }
+
+    #[test]
+    fn an_emulator_without_games_has_nothing_to_search() {
+        let mut e = emulator();
+        assert!(list(&e, &Brand::default()).contains("/assets/search.js"));
+        assert!(overview(&e, &Brand::default()).contains("Find a game"));
+        e.titles.clear();
+        let html = list(&e, &Brand::default());
+        assert!(html.contains("No results yet."));
+        assert!(!html.contains("/assets/search.js") && !html.contains("id=\"find\""));
+        assert!(!overview(&e, &Brand::default()).contains("Find a game"));
     }
 
     #[test]
