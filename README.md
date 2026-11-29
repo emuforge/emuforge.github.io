@@ -24,7 +24,8 @@ site like a repository.
   script or picture from elsewhere.
 - **An emulator's pages are its own site,** and not emuforge's with another
   name. Its logo comes first, and its icon, titles and colours are its own.
-  emuforge is a small link. The rule is in the harness
+  All of them have the same header, with emuforge's logo at the top right as
+  the link back. The rule is in the harness
   ([logos](https://github.com/emuforge/harness/blob/main/guides/logos.md#its-pages)).
 - Nothing here names an emulator. Adding one changes nothing. Its logo and
   icon are `assets/logo/<emulator>-text.svg` and `-icon.svg` in its own

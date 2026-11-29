@@ -195,6 +195,13 @@ impl Shell<'_> {
 /// emuforge's icon.
 const ICON: &str = "<link rel=\"icon\" href=\"/assets/emuforge-icon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/assets/emuforge-icon-32.png\" sizes=\"32x32\">\n";
 
+/// emuforge's logo, for a page that is light or dark as the system is.
+const LOGO: &str = "<picture><source srcset=\"/assets/emuforge-text.svg\" media=\"(prefers-color-scheme: dark)\"><img src=\"/assets/emuforge-text-light.svg\" alt=\"emuforge\" width=\"160\" height=\"40\"></picture>";
+
+/// emuforge's logo, for a page that is always dark.
+const LOGO_DARK: &str =
+    "<img src=\"/assets/emuforge-text.svg\" alt=\"emuforge\" width=\"160\" height=\"40\">";
+
 /// One of emuforge's own pages.
 fn page(title: &str, about: &str, main: &str) -> String {
     let title = if title == "emuforge" { title.to_owned() } else { format!("{title} | emuforge") };
@@ -202,8 +209,10 @@ fn page(title: &str, about: &str, main: &str) -> String {
         title: &title,
         about,
         head: ICON,
-        header: "<header class=\"w top\"><a href=\"/\"><picture><source srcset=\"/assets/emuforge-text.svg\" media=\"(prefers-color-scheme: dark)\"><img src=\"/assets/emuforge-text-light.svg\" alt=\"emuforge\" width=\"160\" height=\"40\"></picture></a>\
-                 <nav aria-label=\"Site\"><a href=\"/\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>",
+        header: &format!(
+            "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
+             <nav aria-label=\"Site\"><a href=\"/\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>"
+        ),
         main,
         footer: "",
         script: false,
@@ -211,7 +220,8 @@ fn page(title: &str, about: &str, main: &str) -> String {
     .html()
 }
 
-/// One of an emulator's pages. Its logo comes first, and emuforge is a link.
+/// One of an emulator's pages. They all have the same header: its logo, its
+/// links, and emuforge's logo at the end, which goes back to emuforge.
 /// `here` is the page's address when the links have it.
 struct Page<'a> {
     e: &'a Everything,
@@ -239,13 +249,8 @@ impl Page<'_> {
                 look.ground
             );
         }
-        // On its first page the logo is the heading, and large.
         let logo = logo(&emulator.id, self.brand);
-        let (front, name) = if self.here == base {
-            (" front", format!("<h1 class=\"name\">{logo}</h1>"))
-        } else {
-            ("", format!("<a class=\"name\" href=\"{}\">{logo}</a>", esc(&base)))
-        };
+        let emuforge = if self.brand.look.is_some() { LOGO_DARK } else { LOGO };
         let mut links = String::new();
         for (name, to) in [
             ("Overview", base.clone()),
@@ -262,7 +267,7 @@ impl Page<'_> {
             about: self.about,
             head: &head,
             header: &format!(
-                "<header class=\"brand{front}\"><div class=\"w\">{name}<nav aria-label=\"{id}\">{links}</nav><a class=\"home\" href=\"/\">emuforge</a></div></header>"
+                "<header class=\"brand\"><div class=\"w\"><a class=\"name\" href=\"/emulators/{id}/\">{logo}</a><nav aria-label=\"{id}\">{links}</nav><a class=\"home\" href=\"/\">{emuforge}</a></div></header>"
             ),
             main,
             footer: &format!("{id} is one of <a href=\"/\">emuforge's emulators</a>. "),
@@ -345,7 +350,8 @@ fn overview(e: &Everything, brand: &Brand) -> String {
     let mut main = String::new();
     let _ = write!(
         main,
-        "<p class=\"lead\">{}</p><p class=\"go\"><a class=\"main\" href=\"https://github.com/{source}/releases\">Download a build</a><a href=\"{}\">Read the documentation</a></p><h2>Compatibility</h2>",
+        "<h1>{}</h1><p class=\"lead\">{}</p><p class=\"go\"><a class=\"main\" href=\"https://github.com/{source}/releases\">Download a build</a><a href=\"{}\">Read the documentation</a></p><h2>Compatibility</h2>",
+        esc(&s.emulator.system_name),
         esc(&s.emulator.about),
         esc(&s.emulator.docs),
         source = esc(&s.emulator.source),
@@ -637,9 +643,23 @@ mod tests {
             assert!(html.contains("src=\"/logos/emu.png\""));
             assert!(html.contains("href=\"/logos/emu-icon.png\""));
             assert!(html.find("/assets/site.css") < html.find("/logos/emu.css"));
-            assert!(html.contains("<a class=\"home\" href=\"/\">emuforge</a>"));
-            assert!(!html.contains("/assets/emuforge-"));
+            assert!(html.contains(&format!("<a class=\"home\" href=\"/\">{LOGO_DARK}</a>")));
+            assert!(html.find("/logos/emu.png") < html.find("/assets/emuforge-text.svg"));
+            assert!(!html.contains("/assets/emuforge-icon"));
             assert!(!html.contains("| emuforge</title>"));
+        }
+    }
+
+    #[test]
+    fn the_header_is_the_same_on_all_of_an_emulators_pages() {
+        let header = |html: &str| {
+            let (_, rest) = html.split_once("<header").unwrap();
+            let (header, _) = rest.split_once("</header>").unwrap();
+            header.replace(" aria-current=\"page\"", "")
+        };
+        let [first, rest @ ..] = pages(&emulator(), &Brand::default());
+        for html in rest {
+            assert_eq!(header(&html), header(&first));
         }
     }
 
@@ -648,7 +668,7 @@ mod tests {
         for html in pages(&emulator(), &Brand::default()) {
             assert!(html.contains("<header class=\"brand"));
             assert!(!html.contains("/logos/"));
-            assert!(!html.contains("/assets/emuforge-text"));
+            assert!(html.find("class=\"name\"") < html.find("/assets/emuforge-text"));
         }
     }
 
