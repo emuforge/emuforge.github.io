@@ -287,7 +287,12 @@ fn list(e: &Everything) -> String {
         let names = std::iter::once(&t.name).chain(&t.aliases).map(|n| n.replace('|', " "));
         let picture = t.picture.as_ref().map_or_else(
             || "<i></i>".to_owned(),
-            |p| format!("<img src=\"{}-small.webp\" alt=\"\" width=\"96\" height=\"72\" loading=\"lazy\">", esc(p)),
+            |p| {
+                format!(
+                    "<img src=\"{}.webp\" alt=\"\" width=\"96\" height=\"72\" loading=\"lazy\">",
+                    esc(p)
+                )
+            },
         );
         let _ = writeln!(
             main,
@@ -392,7 +397,7 @@ fn detail(e: &Everything, title: &Detail) -> String {
             let p = esc(picture);
             let _ = write!(
                 main,
-                "<li><a href=\"{p}.webp\"><img src=\"{p}-small.webp\" alt=\"{name}, picture {}\" width=\"320\" height=\"240\" loading=\"lazy\"></a>",
+                "<li><a href=\"{p}.webp\"><img src=\"{p}.webp\" alt=\"{name}, picture {}\" width=\"320\" height=\"240\" loading=\"lazy\"></a>",
                 n + 1
             );
         }
