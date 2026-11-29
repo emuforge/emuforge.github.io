@@ -1,11 +1,15 @@
-//! Makes emuforge.org from the hub's `site.json`: `site SITE.JSON OUT`.
+//! Makes emuforge.org from the hub's `site.json`: `site SITE.JSON LOGOS OUT`.
 //!
-//! OUT may already have the emulators' logos (`tools/logos.sh`).
+//! LOGOS has the emulators' logos as they were drawn, and OUT has them as
+//! pictures (`tools/logos.sh`). An emulator's pages are its own site: they
+//! have its logo, its icon and the colours of its logo ([`look`]).
 //!
 //! Every page is a file that works without scripts; the search and the
 //! filters of a list need one. Names can come from strangers, so all text
 //! is escaped, and no page allows a script but the site's own.
 #![forbid(unsafe_code)]
+
+mod look;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -15,6 +19,7 @@ use std::process::ExitCode;
 
 use forge_lab::api::{Detail, Entry, Everything};
 use forge_lab::report::{Outcome, Stage};
+use look::Look;
 
 /// What a title's state is called, the best first: the class, the name and
 /// what it means.
@@ -38,14 +43,14 @@ const STATES: [(&str, &str, &str); 7] = [
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [from, out] = &args[..] else {
-        eprintln!("usage: site SITE.JSON OUT");
+    let [from, logos, out] = &args[..] else {
+        eprintln!("usage: site SITE.JSON LOGOS OUT");
         return ExitCode::from(2);
     };
     let read = fs::read_to_string(from).map_err(|e| format!("{from}: {e}"));
     let made = read
         .and_then(|text| serde_json::from_str(&text).map_err(|e| format!("{from}: {e}")))
-        .and_then(|all: Vec<Everything>| build(&all, Path::new(out)));
+        .and_then(|all: Vec<Everything>| build(&all, Path::new(logos), Path::new(out)));
     match made {
         Ok(pages) => {
             println!("{pages} pages");
@@ -58,21 +63,51 @@ fn main() -> ExitCode {
     }
 }
 
-fn build(all: &[Everything], out: &Path) -> Result<usize, String> {
-    let logos: BTreeSet<&str> = all
-        .iter()
-        .map(|e| e.summary.emulator.id.as_str())
-        .filter(|id| out.join(format!("logos/{id}.png")).is_file())
-        .collect();
-    let mut pages = vec![(String::new(), home(all, &logos))];
-    for e in all {
-        let base = format!("emulators/{}/", e.summary.emulator.id);
-        pages.push((base.clone(), overview(e, &logos)));
-        pages.push((format!("{base}compatibility/"), list(e)));
-        pages.push((format!("{base}compatibility/problems/"), problems(e)));
+/// What there is of an emulator's logo.
+#[derive(Default)]
+struct Brand {
+    /// `/logos/<emulator>.png`.
+    logo: bool,
+    /// `/logos/<emulator>-icon.png`.
+    icon: bool,
+    /// Its colours, which are in `/logos/<emulator>.css`.
+    look: Option<Look>,
+}
+
+impl Brand {
+    fn of(id: &str, logos: &Path, out: &Path) -> Self {
+        let logo = out.join(format!("logos/{id}.png")).is_file();
+        let look = fs::read_to_string(logos.join(format!("{id}-text.svg")))
+            .ok()
+            .and_then(|svg| Look::of(&svg));
+        if logo && look.is_none() {
+            eprintln!("{id}: its logo is not drawn to the standard, so its pages have no colours");
+        }
+        Self {
+            logo,
+            icon: out.join(format!("logos/{id}-icon.png")).is_file(),
+            look: look.filter(|_| logo),
+        }
+    }
+}
+
+fn build(all: &[Everything], logos: &Path, out: &Path) -> Result<usize, String> {
+    let brands: Vec<(&Everything, Brand)> =
+        all.iter().map(|e| (e, Brand::of(&e.summary.emulator.id, logos, out))).collect();
+    let mut pages = vec![(String::new(), home(&brands))];
+    for (e, brand) in &brands {
+        let id = &e.summary.emulator.id;
+        if let Some(look) = &brand.look {
+            let css = out.join(format!("logos/{id}.css"));
+            fs::write(&css, look.css()).map_err(|e| format!("{}: {e}", css.display()))?;
+        }
+        let base = format!("emulators/{id}/");
+        pages.push((base.clone(), overview(e, brand)));
+        pages.push((format!("{base}compatibility/"), list(e, brand)));
+        pages.push((format!("{base}compatibility/problems/"), problems(e, brand)));
         for title in &e.titles {
             let id = &title.entry.id;
-            pages.push((format!("{base}compatibility/{id}/"), detail(e, title)));
+            pages.push((format!("{base}compatibility/{id}/"), detail(e, brand, title)));
         }
     }
     let count = pages.len();
@@ -86,7 +121,6 @@ fn build(all: &[Everything], out: &Path) -> Result<usize, String> {
         "Not found",
         "",
         "<h1>There is no page here</h1><p><a href=\"/\">All emulators</a></p>",
-        false,
     );
     fs::write(out.join("404.html"), missing).map_err(|e| e.to_string())?;
     Ok(count)
@@ -121,25 +155,121 @@ fn query(text: &str) -> String {
     out
 }
 
-/// A page. `about` describes it to search engines; `script` is whether it
-/// has a list to search.
-fn page(title: &str, about: &str, main: &str, script: bool) -> String {
-    let title =
-        if title == "emuforge" { title.to_owned() } else { format!("{} | emuforge", esc(title)) };
-    let about = if about.is_empty() {
-        String::new()
-    } else {
-        format!("<meta name=\"description\" content=\"{}\">\n", esc(about))
-    };
-    let script = if script { "<script src=\"/assets/search.js\" defer></script>\n" } else { "" };
-    format!(
-        "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'\">\n\
-         <title>{title}</title>\n{about}<link rel=\"icon\" href=\"/assets/emuforge-icon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/assets/emuforge-icon-32.png\" sizes=\"32x32\">\n<link rel=\"stylesheet\" href=\"/assets/site.css\">\n{script}\
-         <header class=\"w top\"><a href=\"/\"><picture><source srcset=\"/assets/emuforge-text.svg\" media=\"(prefers-color-scheme: dark)\"><img src=\"/assets/emuforge-text-light.svg\" alt=\"emuforge\" width=\"160\" height=\"40\"></picture></a>\
-         <nav aria-label=\"Site\"><a href=\"/\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>\n\
-         <main class=\"w\">{main}</main>\n<footer><div class=\"w\">Results come from people who run the games on their own machines. The pictures show the games as emulated and belong to the games' owners.</div></footer>\n</html>\n"
-    )
+/// What every page has around its own part.
+struct Shell<'a> {
+    title: &'a str,
+    /// Describes it to search engines.
+    about: &'a str,
+    /// Its icon and colours, made safe.
+    head: &'a str,
+    /// Made safe.
+    header: &'a str,
+    /// Made safe.
+    main: &'a str,
+    /// Made safe. Comes before what every footer says.
+    footer: &'a str,
+    /// Whether it has a list to search.
+    script: bool,
+}
+
+impl Shell<'_> {
+    fn html(&self) -> String {
+        let Self { head, header, main, footer, .. } = self;
+        let title = esc(self.title);
+        let about = if self.about.is_empty() {
+            String::new()
+        } else {
+            format!("<meta name=\"description\" content=\"{}\">\n", esc(self.about))
+        };
+        let script =
+            if self.script { "<script src=\"/assets/search.js\" defer></script>\n" } else { "" };
+        format!(
+            "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+             <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'\">\n\
+             <title>{title}</title>\n{about}<link rel=\"stylesheet\" href=\"/assets/site.css\">\n{head}{script}\
+             {header}\n<main class=\"w\">{main}</main>\n<footer><div class=\"w\">{footer}Results come from people who run the games on their own machines. The pictures show the games as emulated and belong to the games' owners.</div></footer>\n</html>\n"
+        )
+    }
+}
+
+/// emuforge's icon.
+const ICON: &str = "<link rel=\"icon\" href=\"/assets/emuforge-icon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/assets/emuforge-icon-32.png\" sizes=\"32x32\">\n";
+
+/// One of emuforge's own pages.
+fn page(title: &str, about: &str, main: &str) -> String {
+    let title = if title == "emuforge" { title.to_owned() } else { format!("{title} | emuforge") };
+    Shell {
+        title: &title,
+        about,
+        head: ICON,
+        header: "<header class=\"w top\"><a href=\"/\"><picture><source srcset=\"/assets/emuforge-text.svg\" media=\"(prefers-color-scheme: dark)\"><img src=\"/assets/emuforge-text-light.svg\" alt=\"emuforge\" width=\"160\" height=\"40\"></picture></a>\
+                 <nav aria-label=\"Site\"><a href=\"/\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>",
+        main,
+        footer: "",
+        script: false,
+    }
+    .html()
+}
+
+/// One of an emulator's pages. Its logo comes first, and emuforge is a link.
+/// `here` is the page's address when the links have it.
+struct Page<'a> {
+    e: &'a Everything,
+    brand: &'a Brand,
+    here: &'a str,
+    title: &'a str,
+    about: &'a str,
+    script: bool,
+}
+
+impl Page<'_> {
+    fn html(&self, main: &str) -> String {
+        let emulator = &self.e.summary.emulator;
+        let id = esc(&emulator.id);
+        let base = format!("/emulators/{}/", emulator.id);
+        let mut head = if self.brand.icon {
+            format!("<link rel=\"icon\" href=\"/logos/{id}-icon.png\" sizes=\"64x64\">\n")
+        } else {
+            ICON.to_owned()
+        };
+        if let Some(look) = &self.brand.look {
+            let _ = write!(
+                head,
+                "<meta name=\"theme-color\" content=\"{}\">\n<link rel=\"stylesheet\" href=\"/logos/{id}.css\">\n",
+                look.ground
+            );
+        }
+        // On its first page the logo is the heading, and large.
+        let logo = logo(&emulator.id, self.brand);
+        let (front, name) = if self.here == base {
+            (" front", format!("<h1 class=\"name\">{logo}</h1>"))
+        } else {
+            ("", format!("<a class=\"name\" href=\"{}\">{logo}</a>", esc(&base)))
+        };
+        let mut links = String::new();
+        for (name, to) in [
+            ("Overview", base.clone()),
+            ("Compatibility", format!("{base}compatibility/")),
+            ("Problems", format!("{base}compatibility/problems/")),
+            ("Documentation", emulator.docs.clone()),
+            ("Source", format!("https://github.com/{}", emulator.source)),
+        ] {
+            let current = if to == self.here { " aria-current=\"page\"" } else { "" };
+            let _ = write!(links, "<a href=\"{}\"{current}>{}</a>", esc(&to), esc(name));
+        }
+        Shell {
+            title: self.title,
+            about: self.about,
+            head: &head,
+            header: &format!(
+                "<header class=\"brand{front}\"><div class=\"w\">{name}<nav aria-label=\"{id}\">{links}</nav><a class=\"home\" href=\"/\">emuforge</a></div></header>"
+            ),
+            main,
+            footer: &format!("{id} is one of <a href=\"/\">emuforge's emulators</a>. "),
+            script: self.script,
+        }
+        .html()
+    }
 }
 
 /// The index in [`STATES`] of a title's state.
@@ -174,39 +304,21 @@ const fn ended(outcome: Outcome) -> &'static str {
     }
 }
 
-/// The links between an emulator's pages. `here` is the current one.
-fn sub(e: &Everything, here: &str) -> String {
-    let emulator = &e.summary.emulator;
-    let base = format!("/emulators/{}/", emulator.id);
-    let mut html = String::from("<nav class=\"sub\" aria-label=\"Emulator\">");
-    for (name, to) in [
-        (emulator.id.as_str(), base.clone()),
-        ("Compatibility", format!("{base}compatibility/")),
-        ("Problems", format!("{base}compatibility/problems/")),
-        ("Documentation", emulator.docs.clone()),
-        ("Source", format!("https://github.com/{}", emulator.source)),
-    ] {
-        let current = if to == here { " aria-current=\"page\"" } else { "" };
-        let _ = write!(html, "<a href=\"{}\"{current}>{}</a>", esc(&to), esc(name));
-    }
-    html + "</nav>"
-}
-
 /// An emulator's logo, or its name when it has none.
-fn logo(id: &str, logos: &BTreeSet<&str>) -> String {
+fn logo(id: &str, brand: &Brand) -> String {
     let name = esc(id);
-    if logos.contains(id) {
+    if brand.logo {
         format!("<img class=\"logo\" src=\"/logos/{name}.png\" alt=\"{name}\">")
     } else {
         name
     }
 }
 
-fn home(all: &[Everything], logos: &BTreeSet<&str>) -> String {
+fn home(all: &[(&Everything, Brand)]) -> String {
     let mut main = String::from(
         "<h1>Emulators built and maintained with agents</h1><p>People and their AI agents work on these emulators together. The goals are games that run well on modest hardware, and updates that do not break them. Each emulator keeps a public record of what its games do.</p>",
     );
-    for e in all {
+    for (e, brand) in all {
         let s = &e.summary;
         let _ = write!(
             main,
@@ -216,7 +328,7 @@ fn home(all: &[Everything], logos: &BTreeSet<&str>) -> String {
             s.titles,
             s.tested,
             id = esc(&s.emulator.id),
-            logo = logo(&s.emulator.id, logos),
+            logo = logo(&s.emulator.id, brand),
         );
     }
     main.push_str("<h2>Add an emulator</h2><p>Every emulator here uses the same formats, tests and workflows. <a href=\"https://github.com/emuforge/forge#adding-an-emulator\">How to add one</a>.</p>");
@@ -224,18 +336,16 @@ fn home(all: &[Everything], logos: &BTreeSet<&str>) -> String {
         "emuforge",
         "Emulators built and maintained by people with AI agents, with a public record of what their games do.",
         &main,
-        false,
     )
 }
 
-fn overview(e: &Everything, logos: &BTreeSet<&str>) -> String {
+fn overview(e: &Everything, brand: &Brand) -> String {
     let s = &e.summary;
     let id = esc(&s.emulator.id);
-    let mut main = sub(e, &format!("/emulators/{}/", s.emulator.id));
+    let mut main = String::new();
     let _ = write!(
         main,
-        "<h1>{}</h1><p>{}</p><p><a href=\"https://github.com/{source}/releases\">Download a build</a> or <a href=\"{}\">read the documentation</a>.</p><h2>Compatibility</h2>",
-        logo(&s.emulator.id, logos),
+        "<p class=\"lead\">{}</p><p class=\"go\"><a class=\"main\" href=\"https://github.com/{source}/releases\">Download a build</a><a href=\"{}\">Read the documentation</a></p><h2>Compatibility</h2>",
         esc(&s.emulator.about),
         esc(&s.emulator.docs),
         source = esc(&s.emulator.source),
@@ -260,13 +370,21 @@ fn overview(e: &Everything, logos: &BTreeSet<&str>) -> String {
         main,
         "<p><a href=\"/emulators/{id}/compatibility/\">Find a game</a> or see <a href=\"/emulators/{id}/compatibility/problems/\">what stops games</a>.</p>"
     );
-    page(&s.emulator.id, &s.emulator.about, &main, false)
+    Page {
+        e,
+        brand,
+        here: &format!("/emulators/{}/", s.emulator.id),
+        title: &s.emulator.id,
+        about: &s.emulator.about,
+        script: false,
+    }
+    .html(&main)
 }
 
-fn list(e: &Everything) -> String {
+fn list(e: &Everything, brand: &Brand) -> String {
     let s = &e.summary;
     let base = format!("/emulators/{}/compatibility/", s.emulator.id);
-    let mut main = sub(e, &base);
+    let mut main = String::new();
     main.push_str("<h1>Does your game run?</h1><div id=\"find\" hidden><input id=\"q\" type=\"search\" placeholder=\"Name, initials or title ID\" aria-label=\"Find a game\" autocomplete=\"off\"><div class=\"bar\">");
     for (class, name, about) in STATES {
         let _ = write!(
@@ -314,10 +432,11 @@ fn list(e: &Everything) -> String {
         "Which {} games run on {}, with pictures and test results.",
         s.emulator.system_name, s.emulator.id
     );
-    page(&format!("{} compatibility", s.emulator.id), &about, &main, true)
+    let title = format!("{} compatibility", s.emulator.id);
+    Page { e, brand, here: &base, title: &title, about: &about, script: true }.html(&main)
 }
 
-fn problems(e: &Everything) -> String {
+fn problems(e: &Everything, brand: &Brand) -> String {
     let base = format!("/emulators/{}/compatibility/", e.summary.emulator.id);
     let mut groups: BTreeMap<(Outcome2, &str), Vec<&Entry>> = BTreeMap::new();
     for t in e.titles.iter().map(|t| &t.entry) {
@@ -342,7 +461,7 @@ fn problems(e: &Everything) -> String {
         groups.push(("Keeps running without a picture".into(), "", silent));
     }
     groups.sort_by_key(|(_, _, titles)| std::cmp::Reverse(titles.len()));
-    let mut main = sub(e, &format!("{base}problems/"));
+    let mut main = String::new();
     let _ = write!(
         main,
         "<h1>What stops games</h1><p>From each game's newest result. The cause that stops the most games comes first. Games with the same error can still have different causes.</p>"
@@ -362,19 +481,21 @@ fn problems(e: &Everything) -> String {
         }
         main.push_str("</ul>");
     }
-    page(&format!("What stops games on {}", e.summary.emulator.id), "", &main, false)
+    let here = format!("{base}problems/");
+    let title = format!("What stops games on {}", e.summary.emulator.id);
+    Page { e, brand, here: &here, title: &title, about: "", script: false }.html(&main)
 }
 
 /// An outcome's name, as a key to group by.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Outcome2(&'static str);
 
-fn detail(e: &Everything, title: &Detail) -> String {
+fn detail(e: &Everything, brand: &Brand, title: &Detail) -> String {
     let t = &title.entry;
     let emulator = &e.summary.emulator;
     let name = esc(&t.name);
     let (class, label, about) = STATES[state(t)];
-    let mut main = sub(e, "");
+    let mut main = String::new();
     let _ = write!(
         main,
         "<h1>{name}</h1><p class=\"dim\">{}</p><div class=\"box\"><p><b class=\"s {class}\">{label}</b></p><p>{about}</p>",
@@ -445,7 +566,8 @@ fn detail(e: &Everything, title: &Detail) -> String {
         issue_id = query(&format!("is:issue {}", t.id)),
     );
     let about = format!("{} on {}: {label}. {about}", t.name, emulator.id);
-    page(&format!("{} on {}", t.name, emulator.id), &about, &main, false)
+    let title = format!("{} on {}", t.name, emulator.id);
+    Page { e, brand, here: "", title: &title, about: &about, script: false }.html(&main)
 }
 
 #[cfg(test)]
@@ -483,13 +605,13 @@ mod tests {
 
     #[test]
     fn an_emulator_without_a_logo_has_its_name() {
-        assert_eq!(logo("emu", &BTreeSet::new()), "emu");
-        assert!(logo("emu", &BTreeSet::from(["emu"])).contains("alt=\"emu\""));
+        assert_eq!(logo("emu", &Brand::default()), "emu");
+        let brand = Brand { logo: true, ..Brand::default() };
+        assert!(logo("emu", &brand).contains("alt=\"emu\""));
     }
 
-    #[test]
-    fn a_name_cannot_put_markup_in_a_page_or_an_address() {
-        let text = serde_json::json!([{
+    fn emulator() -> Everything {
+        let text = serde_json::json!({
             "summary": {
                 "emulator": {"schema": 1, "id": "emu", "system": "console", "system_name": "Console",
                     "about": "About.", "source": "o/r", "docs": "/emu/", "media": "/m/"},
@@ -497,12 +619,46 @@ mod tests {
                 "updated": null, "commit": null
             },
             "titles": [{"entry": entry(None, None), "pictures": [], "results": []}]
-        }]);
-        let all: Vec<Everything> = serde_json::from_value(text).unwrap();
-        for html in [list(&all[0]), detail(&all[0], &all[0].titles[0]), problems(&all[0])] {
+        });
+        serde_json::from_value(text).unwrap()
+    }
+
+    fn pages(e: &Everything, brand: &Brand) -> [String; 4] {
+        [overview(e, brand), list(e, brand), problems(e, brand), detail(e, brand, &e.titles[0])]
+    }
+
+    #[test]
+    fn an_emulators_pages_are_its_own_and_link_to_emuforge() {
+        let svg = "<rect fill=\"#050705\"/><path fill=\"#8CE61C\" d=\"M0\"/><path fill=\"#EEF5E8\" d=\"M135.36 79.44L135.36 54.91L144.01 46.17\"/>";
+        let brand = Brand { logo: true, icon: true, look: Look::of(svg) };
+        assert!(brand.look.is_some());
+        for html in pages(&emulator(), &brand) {
+            assert!(html.contains("<header class=\"brand"));
+            assert!(html.contains("src=\"/logos/emu.png\""));
+            assert!(html.contains("href=\"/logos/emu-icon.png\""));
+            assert!(html.find("/assets/site.css") < html.find("/logos/emu.css"));
+            assert!(html.contains("<a class=\"home\" href=\"/\">emuforge</a>"));
+            assert!(!html.contains("/assets/emuforge-"));
+            assert!(!html.contains("| emuforge</title>"));
+        }
+    }
+
+    #[test]
+    fn an_emulator_without_a_look_still_comes_first() {
+        for html in pages(&emulator(), &Brand::default()) {
+            assert!(html.contains("<header class=\"brand"));
+            assert!(!html.contains("/logos/"));
+            assert!(!html.contains("/assets/emuforge-text"));
+        }
+    }
+
+    #[test]
+    fn a_name_cannot_put_markup_in_a_page_or_an_address() {
+        let e = emulator();
+        for html in pages(&e, &Brand::default()) {
             assert!(!html.contains("<script>alert"));
         }
-        assert!(list(&all[0]).contains("a&quot; b"));
+        assert!(list(&e, &Brand::default()).contains("a&quot; b"));
         assert_eq!(query("a b&c"), "a%20b%26c");
     }
 }

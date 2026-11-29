@@ -20,8 +20,8 @@ jobs:
       - name: Fetch the hub's data
         run: curl -fsSL --proto '=https' --retry 3 -o site.json "https://$GITHUB_REPOSITORY_OWNER.github.io/hub/api/v1/site.json"
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
-      - run: tools/logos.sh site.json site
-      - run: cargo run --release --locked -- site.json site
+      - run: tools/logos.sh site.json logos site
+      - run: cargo run --release --locked -- site.json logos site
       - run: cp -r assets site/assets
       - run: du -sh site && find site -type f | wc -l
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

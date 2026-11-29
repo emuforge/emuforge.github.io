@@ -22,14 +22,20 @@ site like a repository.
   filters need one.
 - Names can come from strangers. All text is escaped, and the pages allow no
   script or picture from elsewhere.
-- Nothing here names an emulator. Adding one changes nothing. Its logo is
-  `assets/logo/<emulator>-text.svg` in its own repository, drawn to a PNG at
-  each build.
+- **An emulator's pages are its own site,** and not emuforge's with another
+  name. Its logo comes first, and its icon, titles and colours are its own.
+  emuforge is a small link. The rule is in the harness
+  ([logos](https://github.com/emuforge/harness/blob/main/guides/logos.md#its-pages)).
+- Nothing here names an emulator. Adding one changes nothing. Its logo and
+  icon are `assets/logo/<emulator>-text.svg` and `-icon.svg` in its own
+  repository, drawn to PNGs at each build. Its colours are read from
+  `-text.svg` ([`src/look.rs`](src/look.rs)), so they change with the logo.
+  The SVGs are never published.
 
 ```
 curl -fsSLo site.json https://emuforge.org/hub/api/v1/site.json
-tools/logos.sh site.json site
-cargo run --release -- site.json site && cp -r assets site/assets
+tools/logos.sh site.json logos site
+cargo run --release -- site.json logos site && cp -r assets site/assets
 python3 -m http.server -d site
 ```
 
