@@ -609,6 +609,17 @@ fn detail(e: &Everything, brand: &Brand, title: &Detail) -> String {
         let _ = write!(main, "<p><code>{}</code></p>", esc(&t.reason));
     }
     main.push_str("</div>");
+    if !title.known.is_empty() {
+        main.push_str("<h2>Known problems</h2><ul>");
+        for known in &title.known {
+            let _ = write!(main, "<li>{}", known.problem.words());
+            if !known.release.is_empty() {
+                let _ = write!(main, " (<code>{}</code>)", esc(&known.release));
+            }
+            main.push_str("</li>");
+        }
+        main.push_str("</ul>");
+    }
     if !title.pictures.is_empty() {
         main.push_str("<ul class=\"shots\">");
         for (n, picture) in title.pictures.iter().enumerate() {
@@ -722,6 +733,18 @@ pub mod tests {
 
     fn pages(e: &Everything, brand: &Brand) -> [String; 4] {
         [overview(e, brand), list(e, brand), problems(e, brand), detail(e, brand, &e.titles[0])]
+    }
+
+    #[test]
+    fn what_is_known_to_be_wrong_is_on_the_games_page() {
+        let mut e = emulator();
+        let brand = Brand::default();
+        assert!(!detail(&e, &brand, &e.titles[0]).contains("Known problems"));
+        let known = r#"[{"problem": "garbled"}, {"problem": "no-picture", "release": "usa-1<"}]"#;
+        e.titles[0].known = serde_json::from_str(known).unwrap();
+        let html = detail(&e, &brand, &e.titles[0]);
+        assert!(html.contains("<li>Some graphics are scrambled or missing</li>"));
+        assert!(html.contains("Shows no picture, or almost none (<code>usa-1&lt;</code>)"));
     }
 
     #[test]

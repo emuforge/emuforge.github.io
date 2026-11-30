@@ -11,6 +11,6 @@ publish = false
 all = { level = "deny", priority = -1 }
 
 [dependencies]
-forge-docs = { git = "https://github.com/emuforge/forge", rev = "5bf9c5bf9662b87b656ad3a9870f9951fb57dccb" }
-forge-lab = { git = "https://github.com/emuforge/forge", rev = "5bf9c5bf9662b87b656ad3a9870f9951fb57dccb" }
+forge-docs = { git = "https://github.com/emuforge/forge", rev = "ee74b65380e8a8b2f9b924255398ba4f3a83f6f3" }
+forge-lab = { git = "https://github.com/emuforge/forge", rev = "ee74b65380e8a8b2f9b924255398ba4f3a83f6f3" }
 serde_json = "1"

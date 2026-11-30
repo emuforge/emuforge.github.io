@@ -55,7 +55,7 @@ dependencies = [
 [[package]]
 name = "forge-docs"
 version = "0.1.0"
-source = "git+https://github.com/emuforge/forge?rev=5bf9c5bf9662b87b656ad3a9870f9951fb57dccb#5bf9c5bf9662b87b656ad3a9870f9951fb57dccb"
+source = "git+https://github.com/emuforge/forge?rev=ee74b65380e8a8b2f9b924255398ba4f3a83f6f3#ee74b65380e8a8b2f9b924255398ba4f3a83f6f3"
 dependencies = [
  "pulldown-cmark",
 ]
@@ -63,7 +63,7 @@ dependencies = [
 [[package]]
 name = "forge-lab"
 version = "0.1.0"
-source = "git+https://github.com/emuforge/forge?rev=5bf9c5bf9662b87b656ad3a9870f9951fb57dccb#5bf9c5bf9662b87b656ad3a9870f9951fb57dccb"
+source = "git+https://github.com/emuforge/forge?rev=ee74b65380e8a8b2f9b924255398ba4f3a83f6f3#ee74b65380e8a8b2f9b924255398ba4f3a83f6f3"
 dependencies = [
  "serde",
  "serde_json",
