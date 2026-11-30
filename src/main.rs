@@ -27,13 +27,18 @@ use look::Look;
 
 /// What a title's state is called, the best first: the class, the name and
 /// what it means.
-const STATES: [(&str, &str, &str); 7] = [
+const STATES: [(&str, &str, &str); 8] = [
+    (
+        "playable",
+        "Playable",
+        "It was run to its end: by a movie whose ending was seen, or by somebody who played it. It can still have faults.",
+    ),
     ("in-game", "In game", "It got to its game and answered the controls."),
     ("responds", "Responds", "It answers the controls. That can be in a menu."),
     (
         "starts",
         "Starts",
-        "It showed a picture and was still running at the end of an automatic test. The test cannot tell how well it plays.",
+        "It showed a picture and was still running at the end of an automatic test, which did not show that it answers the controls.",
     ),
     ("stops", "Stops early", "It showed a picture, then stopped before the end of the test."),
     ("none", "No picture", "It showed no picture."),
@@ -322,6 +327,7 @@ fn state(e: &Entry) -> usize {
         (None, _) => "untested",
         _ if e.broke => "broke",
         (Some(Stage::Nothing), _) => "none",
+        (Some(Stage::Playable), _) => "playable",
         (Some(Stage::InGame), _) => "in-game",
         (_, Some(outcome)) if outcome != Outcome::Running => "stops",
         (Some(Stage::Responds), _) => "responds",
@@ -645,9 +651,18 @@ fn detail(e: &Everything, brand: &Brand, title: &Detail) -> String {
                 _ => "Person",
             };
             let commit = esc(&r.commit);
+            let movie = r.run.movie.as_ref().map_or_else(String::new, |m| {
+                format!(
+                    "<small>Run to its end by <a href=\"{}\">a movie</a> by {} (<a href=\"{}\">{}</a>)</small>",
+                    esc(&m.source),
+                    esc(&m.authors.join(", ")),
+                    m.license.link(),
+                    m.license.name(),
+                )
+            });
             let _ = write!(
                 main,
-                "<tr><td>{}<td><a href=\"https://github.com/{}/commit/{commit}\"><code>{commit}</code></a><td>{by}<td>{}<small>{picture}, ran for {:.0} s</small><td>{}<small>{} {}, {}</small></tr>",
+                "<tr><td>{}<td><a href=\"https://github.com/{}/commit/{commit}\"><code>{commit}</code></a><td>{by}<td>{}<small>{picture}, ran for {:.0} s</small>{movie}<td>{}<small>{} {}, {}</small></tr>",
                 esc(&r.date),
                 esc(&emulator.source),
                 ended(r.run.outcome),
@@ -707,6 +722,8 @@ pub mod tests {
         assert_eq!(name(&entry(Some(Stage::Picture), running)), "starts");
         assert_eq!(name(&entry(Some(Stage::Picture), Some(Outcome::Fatal))), "stops");
         assert_eq!(name(&entry(Some(Stage::Nothing), Some(Outcome::Fatal))), "none");
+        assert_eq!(name(&entry(Some(Stage::Playable), running)), "playable");
+        assert_eq!(name(&entry(Some(Stage::Responds), running)), "responds");
         let broke = Entry { broke: true, ..entry(Some(Stage::InGame), running) };
         assert_eq!(name(&broke), "broke");
     }
