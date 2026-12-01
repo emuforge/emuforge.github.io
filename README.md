@@ -1,13 +1,13 @@
 # emuforge.org
 
 Makes <https://emuforge.org> from the [hub](https://github.com/emuforge/hub)'s
-`site.json`, and each emulator's logo and `docs` folder. How it fits with the other repositories is in
+`site.json`, and each emulator's logo, newest builds and `docs` folder. How it fits with the other repositories is in
 [forge](https://github.com/emuforge/forge#how-it-fits-together).
 
 | Address | What |
 |---|---|
 | `/` | what emuforge is, how to start with the harness, and a card for each emulator |
-| `/emulators/<emulator>/` | an emulator |
+| `/emulators/<emulator>/` | an emulator: its builds, what it is, how to work on it, its results and emuforge |
 | `/emulators/<emulator>/docs/` | its documentation, with search |
 | `/emulators/<emulator>/compatibility/` | its games, with search |
 | `/emulators/<emulator>/compatibility/<id>/` | a game |
@@ -35,6 +35,15 @@ site like a repository.
   makes the HTML, with no markup of the page's own. What is wrong with a page is
   said in the build, and the site is still made. When `docs` cannot be fetched,
   the build fails and the published site stays.
+- **An emulator's first page has its own words,** from `docs/overview.md` in its
+  repository. What is the same for all is here: the buttons, how to start with
+  the harness, and what emuforge is for. [`tools/builds.sh`](tools/builds.sh) asks GitHub
+  for the builds. **Nightly** is the pre-release of the newest commit that has one, and
+  **Stable** is the newest version, or grey when there is none. When GitHub cannot
+  be asked, the build fails and the published site stays.
+- **The site is made again after each build of an emulator** that passed. forge's
+  `build-report.yml` starts it with the organisation's `SITE_TOKEN` secret. Without
+  one, the next hourly run has the build.
 - Nothing here names an emulator. Adding one changes nothing. Its logo and
   icon are `assets/logo/<emulator>-text.svg` and `-icon.svg` in its own
   repository, drawn to PNGs at each build. Its colours are read from
@@ -43,9 +52,10 @@ site like a repository.
 
 ```
 curl -fsSLo site.json https://emuforge.org/hub/api/v1/site.json
+tools/builds.sh site.json builds.json    # gh has to be signed in
 tools/logos.sh site.json logos site
 tools/docs.sh site.json docs    # or put your own in docs/<emulator>/docs, and any word in docs/<emulator>/commit
-cargo run --release -- site.json logos docs site && cp -r assets site/assets
+cargo run --release -- site.json builds.json logos docs site && cp -r assets site/assets
 python3 -m http.server -d site
 ```
 

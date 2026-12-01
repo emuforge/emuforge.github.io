@@ -40,6 +40,11 @@ impl Docs {
         }
     }
 
+    /// What its own page says.
+    pub const fn overview(&self) -> Option<&forge_docs::Page> {
+        self.book.overview.as_ref()
+    }
+
     /// Writes what is not a page: the pictures, and what the search looks in.
     pub fn write(&self, id: &str, from: &Path, out: &Path) -> Result<(), String> {
         let to = out.join(base(id).trim_start_matches('/'));
@@ -163,6 +168,7 @@ mod tests {
             ("docs/README.md", "# emu\n\n[CPU](hw/cpu.md) ![x](a.png)"),
             ("docs/hw/cpu.md", "# CPU\n\nwords\n\n<script>alert(1)</script>"),
             ("docs/a.png", "png"),
+            ("docs/overview.md", "# One & all\n\n[status](hw/cpu.md) <script>"),
             ("commit", "0123456789ab\n"),
         ] {
             fs::write(dir.join("emu").join(file), text).unwrap();
@@ -173,12 +179,15 @@ mod tests {
         made.write("emu", &dir, &dir.join("out")).unwrap();
         let brand = Brand { docs: Some(made), ..Brand::default() };
         let pages = brand.docs.as_ref().unwrap().pages(&e, &brand);
+        let first = crate::overview(&e, &brand);
         let out = dir.join("out/emulators/emu/docs");
         let index = fs::read_to_string(out.join("search.json")).unwrap();
         let picture = out.join("a.png").is_file();
         fs::remove_dir_all(&dir).unwrap();
 
         assert!(picture);
+        assert!(first.contains("<h1>One &amp; all</h1>") && !first.contains("<script>"));
+        assert!(first.contains("<a href=\"/emulators/emu/docs/hw/cpu/\">status</a>"));
         assert!(index.contains("\"url\":\"/emulators/emu/docs/hw/cpu/#cpu\""));
         let paths: Vec<_> = pages.iter().map(|(path, _)| &**path).collect();
         assert_eq!(paths, ["emulators/emu/docs/", "emulators/emu/docs/hw/cpu/"]);

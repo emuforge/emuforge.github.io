@@ -1,6 +1,7 @@
 //! Makes emuforge.org from the hub's `site.json`:
-//! `site SITE.JSON LOGOS DOCS OUT`.
+//! `site SITE.JSON BUILDS.JSON LOGOS DOCS OUT`.
 //!
+//! BUILDS.JSON has each emulator's newest builds (`tools/builds.sh`, and [`builds`]).
 //! LOGOS has the emulators' logos as they were drawn, and OUT has them as
 //! pictures (`tools/logos.sh`). DOCS has their documentation
 //! (`tools/docs.sh`). An emulator's pages are its own site: they
@@ -11,6 +12,7 @@
 //! is escaped, and no page allows a script but the site's own.
 #![forbid(unsafe_code)]
 
+mod builds;
 mod docs;
 mod look;
 
@@ -20,10 +22,12 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use builds::{Build, Builds};
 use docs::Docs;
 use forge_lab::api::{Detail, Entry, Everything};
 use forge_lab::report::{Outcome, Stage};
 use look::Look;
+use serde_json::Value;
 
 /// What a title's state is called, the best first: the class, the name and
 /// what it means.
@@ -52,15 +56,17 @@ const STATES: [(&str, &str, &str); 8] = [
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [from, logos, docs, out] = &args[..] else {
-        eprintln!("usage: site SITE.JSON LOGOS DOCS OUT");
+    let [from, builds, logos, docs, out] = &args[..] else {
+        eprintln!("usage: site SITE.JSON BUILDS.JSON LOGOS DOCS OUT");
         return ExitCode::from(2);
     };
-    let read = fs::read_to_string(from).map_err(|e| format!("{from}: {e}"));
-    let made = read
+    let read = |file: &str| fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
+    let made = read(from)
         .and_then(|text| serde_json::from_str(&text).map_err(|e| format!("{from}: {e}")))
         .and_then(|all: Vec<Everything>| {
-            build(&all, Path::new(logos), Path::new(docs), Path::new(out))
+            let text = read(builds)?;
+            let builds = serde_json::from_str(&text).map_err(|e| format!("{builds}: {e}"))?;
+            build(&all, &builds, Path::new(logos), Path::new(docs), Path::new(out))
         });
     match made {
         Ok(pages) => {
@@ -85,10 +91,12 @@ struct Brand {
     look: Option<Look>,
     /// Its documentation.
     docs: Option<Docs>,
+    /// Its builds that can be downloaded.
+    builds: Builds,
 }
 
 impl Brand {
-    fn of(e: &Everything, logos: &Path, docs: &Path, out: &Path) -> Self {
+    fn of(e: &Everything, builds: &Value, logos: &Path, docs: &Path, out: &Path) -> Self {
         let emulator = &e.summary.emulator;
         let id = &emulator.id;
         let logo = out.join(format!("logos/{id}.png")).is_file();
@@ -103,13 +111,20 @@ impl Brand {
             icon: out.join(format!("logos/{id}-icon.png")).is_file(),
             look: look.filter(|_| logo),
             docs: Docs::of(id, &emulator.source, docs),
+            builds: Builds::of(&builds[id.as_str()]),
         }
     }
 }
 
-fn build(all: &[Everything], logos: &Path, docs: &Path, out: &Path) -> Result<usize, String> {
+fn build(
+    all: &[Everything],
+    builds: &Value,
+    logos: &Path,
+    docs: &Path,
+    out: &Path,
+) -> Result<usize, String> {
     let brands: Vec<(&Everything, Brand)> =
-        all.iter().map(|e| (e, Brand::of(e, logos, docs, out))).collect();
+        all.iter().map(|e| (e, Brand::of(e, builds, logos, docs, out))).collect();
     let mut pages = vec![(String::new(), home(&brands))];
     for (e, brand) in &brands {
         let id = &e.summary.emulator.id;
@@ -292,7 +307,7 @@ impl Page<'_> {
             ("Compatibility", format!("{base}compatibility/")),
             ("Problems", format!("{base}compatibility/problems/")),
             ("Documentation", docs.clone()),
-            ("Source", format!("https://github.com/{}", emulator.source)),
+            ("GitHub", format!("https://github.com/{}", emulator.source)),
         ] {
             if to == docs && self.brand.docs.is_none() {
                 continue;
@@ -364,26 +379,41 @@ fn logo(id: &str, brand: &Brand) -> String {
     }
 }
 
-/// The top of the first page: what emuforge is, and how to start. The harness
-/// answers everything else, so this has no more than what gets people there.
-const INTRO: &str = r#"<div class="intro"><div>
-<h1>Emulators built and maintained with agents</h1>
-<p class="lead">emuforge is a family of open source emulators in Rust. People and their AI agents build, test and maintain them together.</p>
-<p>It is here to show, with working emulators, that this is a good way to make software and belongs in open source.</p>
-<ul class="points">
-<li><b>Games keep running.</b> A change that breaks a game is the worst kind of bug. Test results are public, for each game.</li>
-<li><b>Modest hardware is enough.</b> Speed is measured, not assumed.</li>
-<li><b>Credit comes with the code.</b> We port established emulators where their license allows it, and credit their authors.</li>
-</ul>
-</div>
-<section class="box" id="start">
-<h2>Get started</h2>
-<p>Clone the harness, which has the project's guides and tools, and start your agent in it:</p>
+/// How to get the harness. The harness answers everything else, so this has
+/// no more than what gets people there.
+const CLONE: &str = r#"<p>Clone the harness, which has the project's guides and tools, and start your agent in it:</p>
 <pre class="run"><code>git clone https://github.com/emuforge/harness
 cd harness
 claude</code></pre>
 <p class="dim">That starts Claude Code. Any agent that reads <code>AGENTS.md</code> works.</p>
-<p>Then ask it anything about emuforge, or say what to work on:</p>
+"#;
+
+/// What comes after what to ask for.
+const DOCTOR: &str = r#"<p class="dim">To ask questions, that is all you need. To work on something, run <code>./harness doctor</code> to see what else to install. <a href="https://github.com/emuforge/harness#readme">More about the harness</a>, which also works without an agent.</p>
+"#;
+
+/// Why emuforge is here.
+const WHY: &str = "<p>emuforge is here to show, with working emulators, that this is a good way to make software and belongs in open source.</p>";
+
+/// What all emulators go by.
+const POINTS: &str = r#"<li><b>Games keep running.</b> A change that breaks a game is the worst kind of bug. Test results are public, for each game.</li>
+<li><b>Modest hardware is enough.</b> Speed is measured, not assumed.</li>
+<li><b>Credit comes with the code.</b> We port established emulators where their license allows it, and credit their authors.</li>
+"#;
+
+/// The top of the first page: what emuforge is, and how to start.
+fn intro() -> String {
+    format!(
+        r#"<div class="intro"><div>
+<h1>Emulators built and maintained with agents</h1>
+<p class="lead">emuforge is a family of open source emulators in Rust. People and their AI agents build, test and maintain them together.</p>
+{WHY}
+<ul class="points">
+{POINTS}</ul>
+</div>
+<section class="box" id="start">
+<h2>Get started</h2>
+{CLONE}<p>Then ask it anything about emuforge, or say what to work on:</p>
 <ul class="say">
 <li>What is emuforge, and how can I help?
 <li>What needs doing?
@@ -391,13 +421,14 @@ claude</code></pre>
 <li>Fix what stops the most games.
 <li>Start an emulator for another console.
 </ul>
-<p class="dim">To ask questions, that is all you need. To work on something, run <code>./harness doctor</code> to see what else to install. <a href="https://github.com/emuforge/harness#readme">More about the harness</a>, which also works without an agent.</p>
-</section></div>
-"#;
+{DOCTOR}</section></div>
+"#
+    )
+}
 
 fn home(all: &[(&Everything, Brand)]) -> String {
-    let mut main =
-        format!("{INTRO}<h2 class=\"part\" id=\"emulators\">Emulators</h2><ul class=\"cards\">\n");
+    let mut main = intro();
+    main.push_str("<h2 class=\"part\" id=\"emulators\">Emulators</h2><ul class=\"cards\">\n");
     for (e, brand) in all {
         main.push_str(&card(e, brand));
     }
@@ -429,21 +460,78 @@ fn card(e: &Everything, brand: &Brand) -> String {
     )
 }
 
+/// The buttons for an emulator's builds. One that there is no build for is
+/// grey, and cannot be used.
+fn downloads(source: &str, builds: &Builds) -> String {
+    // The build to take, when there is one, stands out.
+    let best = builds.stable.as_ref().or(builds.nightly.as_ref());
+    let mut html = "<div class=\"go\">".to_owned();
+    let mut about = String::new();
+    for (name, build, what) in [
+        ("Nightly", &builds.nightly, "the newest build that passed its checks"),
+        ("Stable", &builds.stable, "the newest version"),
+    ] {
+        let Some(build) = build else {
+            let _ = write!(html, "<span aria-disabled=\"true\">{name}</span>");
+            let _ = write!(about, "<p class=\"dim\">{name}: there is none yet.</p>");
+            continue;
+        };
+        let main =
+            if best.is_some_and(|b| std::ptr::eq(b, build)) { " class=\"main\"" } else { "" };
+        let to = format!("https://github.com/{}/releases/tag/{}", esc(source), query(&build.tag));
+        let Build { tag, date, .. } = build;
+        let _ = write!(html, "<a{main} href=\"{to}\">{name}</a>");
+        let _ = write!(
+            about,
+            "<p class=\"dim\">{name}: <code>{}</code>, {what}, from {}{}.</p>",
+            esc(tag),
+            esc(date),
+            build.platforms(),
+        );
+    }
+    html + "</div>" + &about
+}
+
+/// How to start working on an emulator with the harness.
+fn start(e: &Everything) -> String {
+    let id = esc(&e.summary.emulator.id);
+    let system = esc(&e.summary.emulator.system_name);
+    let fix = if e.summary.tested == 0 {
+        String::new()
+    } else {
+        format!("<li>Fix what stops the most games on {id}.\n")
+    };
+    format!(
+        "<section class=\"box\" id=\"start\">\n<h2>Work on {id}</h2>\n{CLONE}<p>Then ask it about {id}, or say what to work on:</p>\n\
+         <ul class=\"say\">\n<li>How does {id} work, and how can I help?\n<li>What needs doing on {id}?\n\
+         <li>Run my {system} games on {id} and tell me what broke.\n{fix}<li>I found a bug in {id}. Help me report it.\n</ul>\n{DOCTOR}</section>"
+    )
+}
+
+/// What an emulator has from being one of emuforge's.
+fn vision(id: &str) -> String {
+    format!(
+        "<h2>Part of emuforge</h2><p>{id} is one of <a href=\"/\">emuforge's emulators</a>. People and their AI agents build, test and maintain them together.</p>{WHY}\
+         <ul class=\"points row\">\n{POINTS}<li><b>Your game is all you need.</b> Where a console has a BIOS or other code of its own, replacing it is our work.</li>\n\
+         <li><b>One core, for any front end.</b> The goal is one file for each platform, which runs on its own or inside other front ends.</li>\n</ul>\
+         <p>All of this is written down as <a href=\"https://github.com/emuforge/harness/blob/main/guides/commandments.md\">ten commandments</a>. Each emulator's status page says which of them it does not keep yet.</p>"
+    )
+}
+
 fn overview(e: &Everything, brand: &Brand) -> String {
     let s = &e.summary;
     let id = esc(&s.emulator.id);
+    let words = brand.docs.as_ref().and_then(Docs::overview);
+    let title = words.map_or("", |page| &page.title);
     let mut main = String::new();
     let _ = write!(
         main,
-        "<h1>{}</h1><p class=\"lead\">{}</p><p class=\"go\"><a class=\"main\" href=\"https://github.com/{source}/releases\">Download a build</a>{}</p><h2>Compatibility</h2>",
-        esc(&s.emulator.system_name),
+        "<h1>{}</h1><p class=\"lead\">{}</p>{}<div class=\"intro\"><article>{}</article>{}</div><h2>Compatibility</h2>",
+        esc(if title.is_empty() { &s.emulator.system_name } else { title }),
         esc(&s.emulator.about),
-        if brand.docs.is_some() {
-            format!("<a href=\"{}\">Read the documentation</a>", esc(&docs::base(&s.emulator.id)))
-        } else {
-            String::new()
-        },
-        source = esc(&s.emulator.source),
+        downloads(&s.emulator.source, &brand.builds),
+        words.map_or("", |page| &page.html),
+        start(e),
     );
     match (&s.updated, &s.commit) {
         (Some(updated), Some(commit)) => {
@@ -467,6 +555,7 @@ fn overview(e: &Everything, brand: &Brand) -> String {
             "<p><a href=\"/emulators/{id}/compatibility/\">Find a game</a> or see <a href=\"/emulators/{id}/compatibility/problems/\">what stops games</a>.</p>"
         );
     }
+    main.push_str(&vision(&id));
     Page {
         e,
         brand,
@@ -767,7 +856,7 @@ pub mod tests {
     #[test]
     fn an_emulators_pages_are_its_own_and_link_to_emuforge() {
         let svg = "<rect fill=\"#050705\"/><path fill=\"#8CE61C\" d=\"M0\"/><path fill=\"#EEF5E8\" d=\"M135.36 79.44L135.36 54.91L144.01 46.17\"/>";
-        let brand = Brand { logo: true, icon: true, look: Look::of(svg), docs: None };
+        let brand = Brand { logo: true, icon: true, look: Look::of(svg), ..Brand::default() };
         assert!(brand.look.is_some());
         for html in pages(&emulator(), &brand) {
             assert!(html.contains("<header class=\"brand"));
@@ -828,6 +917,39 @@ pub mod tests {
             assert!(html.contains(&format!("href=\"/#{part}\"")));
             assert!(html.contains(&format!("id=\"{part}\"")));
         }
+    }
+
+    #[test]
+    fn a_button_is_for_the_newest_build_and_grey_when_there_is_none() {
+        let mut e = emulator();
+        let mut brand = Brand::default();
+        let html = overview(&e, &brand);
+        for name in ["Nightly", "Stable"] {
+            assert!(html.contains(&format!("<span aria-disabled=\"true\">{name}</span>")));
+        }
+        let build = |tag: &str| serde_json::json!({"tag": tag, "date": "2026-12-01", "files": ["emu-x86_64-linux-glibc.AppImage"]});
+        brand.builds = Builds::of(&serde_json::json!({"nightly": build("abc1234")}));
+        let html = overview(&e, &brand);
+        let nightly = "href=\"https://github.com/o/r/releases/tag/abc1234\">Nightly</a>";
+        assert!(html.contains(&format!("<a class=\"main\" {nightly}")));
+        assert!(html.contains("<span aria-disabled=\"true\">Stable</span>"));
+        assert!(html.contains("from 2026-12-01, for Linux (x86-64)."));
+
+        brand.builds = Builds::of(
+            &serde_json::json!({"nightly": build("abc1234"), "stable": build("\"><script>")}),
+        );
+        let html = overview(&e, &brand);
+        assert!(html.contains(&format!("<a {nightly}")) && !html.contains("aria-disabled"));
+        assert!(html.contains("<a class=\"main\" href=\"https://github.com/o/r/releases/tag/%22%3E%3Cscript%3E\">Stable"));
+        assert!(!html.contains("<script>"));
+
+        // The first page that a reader sees says how to start on this emulator.
+        assert!(html.contains("What needs doing on emu?") && html.contains("my Console games"));
+        assert!(!html.contains("what stops the most games on emu"));
+        e.summary.tested = 1;
+        assert!(overview(&e, &brand).contains("what stops the most games on emu"));
+        assert!(html.contains("Part of emuforge"));
+        assert!(html.contains(">GitHub</a>") && !html.contains(">Source</a>"));
     }
 
     #[test]
