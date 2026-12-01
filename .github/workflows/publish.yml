@@ -1,13 +1,13 @@
 # Makes the site from the hub's API, and each emulator's documentation and
-# newest builds, and publishes it: hourly, some time after the hub, after each
-# build of an emulator (forge's build-report.yml), and by hand to see a change
-# at once.
+# newest builds, and publishes it: on a timer, and by hand to see a change at
+# once. GitHub leaves out most runs of a timer, so it is set for more of them
+# than are needed.
 name: Publish
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "27 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 permissions:
   contents: read

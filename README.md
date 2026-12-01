@@ -41,9 +41,9 @@ site like a repository.
   for the builds. **Nightly** is the pre-release of the newest commit that has one, and
   **Stable** is the newest version, or grey when there is none. When GitHub cannot
   be asked, the build fails and the published site stays.
-- **The site is made again after each build of an emulator** that passed. forge's
-  `build-report.yml` starts it with the organisation's `SITE_TOKEN` secret. Without
-  one, the next hourly run has the build.
+- **The site finds new builds and documentation by itself,** on a timer, and no
+  repository has to tell it. It is set for every 15 minutes, because GitHub leaves out most
+  runs of a timer. `publish.yml` can also be run by hand.
 - Nothing here names an emulator. Adding one changes nothing. Its logo and
   icon are `assets/logo/<emulator>-text.svg` and `-icon.svg` in its own
   repository, drawn to PNGs at each build. Its colours are read from
