@@ -3,8 +3,11 @@
 use serde_json::Value;
 
 /// How a file's name says which platform it is for, and what that is called.
-const PLATFORMS: [(&str, &str); 2] =
-    [("-x86_64-linux-", "Linux (x86-64)"), ("-arm64-macos", "macOS (Apple silicon)")];
+const PLATFORMS: [(&str, &str); 3] = [
+    ("-x86_64-linux-", "Linux (x86-64)"),
+    ("-arm64-macos", "macOS (Apple silicon)"),
+    ("-arm64-android", "Android (arm64)"),
+];
 
 /// A release. All of it is text, and not HTML.
 pub struct Build {
@@ -47,6 +50,10 @@ impl Build {
             .filter(|(part, _)| self.files.iter().any(|f| f.contains(part)))
             .map(|(_, name)| name)
             .collect();
-        if names.is_empty() { String::new() } else { format!(", for {}", names.join(" and ")) }
+        match names.split_last() {
+            None => String::new(),
+            Some((last, [])) => format!(", for {last}"),
+            Some((last, rest)) => format!(", for {} and {last}", rest.join(", ")),
+        }
     }
 }
