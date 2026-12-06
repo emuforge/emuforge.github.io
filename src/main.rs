@@ -512,7 +512,7 @@ fn start(e: &Everything) -> String {
 fn vision(id: &str) -> String {
     format!(
         "<h2>Part of emuforge</h2><p>{id} is one of <a href=\"/\">emuforge's emulators</a>. People and their AI agents build, test and maintain them together.</p>{WHY}\
-         <ul class=\"points row\">\n{POINTS}<li><b>Your game is all you need.</b> Where a console has a BIOS or other code of its own, replacing it is our work.</li>\n\
+         <ul class=\"points row\">\n{POINTS}<li><b>Your game is all you need.</b> Where a console has a BIOS or other code of its own, we write our own, from what the original is seen to do and never from its code.</li>\n\
          <li><b>One core, for any front end.</b> The goal is one file for each platform, which runs on its own or inside other front ends.</li>\n</ul>\
          <p>All of this is written down as <a href=\"https://github.com/emuforge/harness/blob/main/guides/commandments.md\">ten commandments</a>. Each emulator's status page says which of them it does not keep yet.</p>"
     )
