@@ -15,6 +15,7 @@
 mod builds;
 mod docs;
 mod look;
+mod play;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -125,7 +126,7 @@ fn build(
 ) -> Result<usize, String> {
     let brands: Vec<(&Everything, Brand)> =
         all.iter().map(|e| (e, Brand::of(e, builds, logos, docs, out))).collect();
-    let mut pages = vec![(String::new(), home(&brands))];
+    let mut pages = vec![(String::new(), home(&brands)), ("play/".to_owned(), play_all(all))];
     for (e, brand) in &brands {
         let id = &e.summary.emulator.id;
         if let Some(look) = &brand.look {
@@ -140,6 +141,7 @@ fn build(
         pages.push((base.clone(), overview(e, brand)));
         pages.push((format!("{base}compatibility/"), list(e, brand)));
         pages.push((format!("{base}compatibility/problems/"), problems(e, brand)));
+        pages.push((format!("{base}play/"), play_one(e, brand)));
         for title in &e.titles {
             let id = &title.entry.id;
             pages.push((format!("{base}compatibility/{id}/"), detail(e, brand, title)));
@@ -260,7 +262,7 @@ fn page(title: &str, about: &str, main: &str) -> String {
         head: ICON,
         header: &format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
-             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>"
+             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>"
         ),
         main,
         footer: "",
@@ -306,6 +308,7 @@ impl Page<'_> {
             ("Overview", base.clone()),
             ("Compatibility", format!("{base}compatibility/")),
             ("Problems", format!("{base}compatibility/problems/")),
+            ("Play and report", format!("{base}play/")),
             ("Documentation", docs.clone()),
             ("GitHub", format!("https://github.com/{}", emulator.source)),
         ] {
@@ -417,6 +420,7 @@ fn intro() -> String {
 <ul class="say">
 <li>What is emuforge, and how can I help?
 <li>What needs doing?
+<li>Let me play my games, and report how they run.
 <li>Run my games and tell me what broke.
 <li>Fix what stops the most games.
 <li>Start an emulator for another console.
@@ -504,8 +508,38 @@ fn start(e: &Everything) -> String {
     format!(
         "<section class=\"box\" id=\"start\">\n<h2>Work on {id}</h2>\n{CLONE}<p>Then ask it about {id}, or say what to work on:</p>\n\
          <ul class=\"say\">\n<li>How does {id} work, and how can I help?\n<li>What needs doing on {id}?\n\
-         <li>Run my {system} games on {id} and tell me what broke.\n{fix}<li>I found a bug in {id}. Help me report it.\n</ul>\n{DOCTOR}</section>"
+         <li>Let me play my {system} games on {id}, and report how they run.\n<li>Run my {system} games on {id} and tell me what broke.\n{fix}<li>I found a bug in {id}. Help me report it.\n</ul>\n{DOCTOR}</section>"
     )
+}
+
+/// How an emulator is named on the pages about playing games for a report.
+fn named(e: &Everything) -> play::Named<'_> {
+    let emulator = &e.summary.emulator;
+    play::Named { id: &emulator.id, console: &emulator.system_name, system: &emulator.system }
+}
+
+/// emuforge's page about playing games for a report, with a link to each emulator's.
+fn play_all(all: &[Everything]) -> String {
+    let others: Vec<play::Named> = all.iter().map(named).collect();
+    page(
+        "Play and report",
+        "Play your own games on emuforge's emulators, and your agent reports how far they got.",
+        &play::main(None, &others),
+    )
+}
+
+/// An emulator's page about playing games for a report.
+fn play_one(e: &Everything, brand: &Brand) -> String {
+    let id = &e.summary.emulator.id;
+    Page {
+        e,
+        brand,
+        here: &format!("/emulators/{id}/play/"),
+        title: &format!("Play and report on {id}"),
+        about: &format!("Play your own games on {id}, and your agent reports how far they got."),
+        script: Script::None,
+    }
+    .html(&play::main(Some(&named(e)), &[]))
 }
 
 /// What an emulator has from being one of emuforge's.
@@ -837,8 +871,32 @@ pub mod tests {
         serde_json::from_value(text).unwrap()
     }
 
-    fn pages(e: &Everything, brand: &Brand) -> [String; 4] {
-        [overview(e, brand), list(e, brand), problems(e, brand), detail(e, brand, &e.titles[0])]
+    fn pages(e: &Everything, brand: &Brand) -> [String; 5] {
+        [
+            overview(e, brand),
+            list(e, brand),
+            problems(e, brand),
+            detail(e, brand, &e.titles[0]),
+            play_one(e, brand),
+        ]
+    }
+
+    #[test]
+    fn every_emulator_has_a_page_about_playing_games_for_a_report_and_so_does_emuforge() {
+        let e = emulator();
+        let html = play_one(&e, &Brand::default());
+        assert!(html.contains("<h1>Play Console games on emu, and say how they run</h1>"));
+        assert!(html.contains("./harness library console FOLDER"));
+        assert!(html.contains("./harness play emu "));
+        assert!(html.contains(
+            "<a href=\"/emulators/emu/play/\" aria-current=\"page\">Play and report</a>"
+        ));
+        assert!(overview(&e, &Brand::default()).contains("Let me play my Console games on emu"));
+        let all = play_all(&[e]);
+        assert!(all.contains("<h1>Play games, and say how they run</h1>"));
+        assert!(all.contains("<a href=\"/emulators/emu/play/\">emu</a>: Console"));
+        assert!(all.contains("<a href=\"/play/\">Play and report</a>"));
+        assert!(home(&[]).contains("Let me play my games, and report how they run."));
     }
 
     #[test]

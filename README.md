@@ -12,6 +12,7 @@ Makes <https://emuforge.org> from the [hub](https://github.com/emuforge/hub)'s
 | `/emulators/<emulator>/compatibility/` | its games, with search |
 | `/emulators/<emulator>/compatibility/<id>/` | a game |
 | `/emulators/<emulator>/compatibility/problems/` | what stops games |
+| `/play/`, `/emulators/<emulator>/play/` | how a person plays their own games on a build, and their agent reports how far each got (the harness's `play`) |
 
 This repository has the organisation's domain, so every other repository's
 Pages is under it: `/hub/` is the API, and `/<emulator>-compatibility/` an
