@@ -508,14 +508,14 @@ fn start(e: &Everything) -> String {
     format!(
         "<section class=\"box\" id=\"start\">\n<h2>Work on {id}</h2>\n{CLONE}<p>Then ask it about {id}, or say what to work on:</p>\n\
          <ul class=\"say\">\n<li>How does {id} work, and how can I help?\n<li>What needs doing on {id}?\n\
-         <li><code>/play</code> to playtest your {system} games on {id}, and report how they run.\n<li>Run my {system} games on {id} and tell me what broke.\n{fix}<li>I found a bug in {id}. Help me report it.\n</ul>\n{DOCTOR}</section>"
+         <li><code>/play {id}</code> to playtest your {system} games on {id}, and report how they run.\n<li>Run my {system} games on {id} and tell me what broke.\n{fix}<li>I found a bug in {id}. Help me report it.\n</ul>\n{DOCTOR}</section>"
     )
 }
 
 /// How an emulator is named on the pages about playing games for a report.
 fn named(e: &Everything) -> play::Named<'_> {
     let emulator = &e.summary.emulator;
-    play::Named { id: &emulator.id, console: &emulator.system_name, system: &emulator.system }
+    play::Named { id: &emulator.id, console: &emulator.system_name }
 }
 
 /// emuforge's page about playing games for a report, with a link to each emulator's.
@@ -888,20 +888,21 @@ pub mod tests {
         let e = emulator();
         let html = play_one(&e, &Brand::default());
         assert!(html.contains("<h1>Play Console games on emu, and say how they run</h1>"));
-        assert!(html.contains("./harness library console FOLDER"));
         assert!(html.contains("./harness play emu "));
         assert!(html.contains(
             "<a href=\"/emulators/emu/play/\" aria-current=\"page\">Play and report</a>"
         ));
         assert!(
             overview(&e, &Brand::default())
-                .contains("<code>/play</code> to playtest your Console games on emu")
+                .contains("<code>/play emu</code> to playtest your Console games on emu")
         );
-        assert!(html.contains("<code>/play</code></pre>\n<p>Nothing else is needed: your agent asks which Console game you want to play on emu"));
+        assert!(html.contains("<code>/play emu</code></pre>\n<p>Nothing else is needed: your agent asks where your Console games are, the first time"));
+        assert!(html.contains("./harness library emu FOLDER"));
         let all = play_all(&[e]);
         assert!(all.contains("<h1>Play games, and say how they run</h1>"));
         assert!(all.contains("<a href=\"/emulators/emu/play/\">emu</a>: Console"));
         assert!(all.contains("<a href=\"/play/\">Play and report</a>"));
+        assert!(all.contains("<code>/play</code></pre>\n<p>Nothing else is needed: your agent asks which console you want to play"));
         assert!(home(&[]).contains("<code>/play</code> to playtest your games"));
     }
 

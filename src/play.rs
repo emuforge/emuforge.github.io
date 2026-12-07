@@ -7,29 +7,32 @@ use std::fmt::Write as _;
 
 use crate::{CLONE, esc};
 
-/// An emulator, as these pages name it: its id, its console's name and its system.
+/// An emulator, as these pages name it: its id and its console's name.
 pub struct Named<'a> {
     pub id: &'a str,
     pub console: &'a str,
-    pub system: &'a str,
 }
 
 /// What the page says, for one emulator or for all of them (`others` lists their pages).
 pub fn main(one: Option<&Named>, others: &[Named]) -> String {
-    let (title, games, ask, id, system) = match one {
+    let (title, games, ask, id, command) = match one {
         Some(e) => (
             format!("Play {} games on {}, and say how they run", esc(e.console), esc(e.id)),
             format!("one of your own {} games on a build of {}", esc(e.console), esc(e.id)),
-            format!("which {} game you want to play on {}", esc(e.console), esc(e.id)),
+            format!(
+                "where your {} games are, the first time, and then which one you want to play",
+                esc(e.console)
+            ),
             esc(e.id),
-            esc(e.system),
+            format!("/play {}", esc(e.id)),
         ),
         None => (
             "Play games, and say how they run".to_owned(),
             "one of your own games on a build of one of our emulators".to_owned(),
-            "which console and which game you want to play".to_owned(),
+            "which console you want to play, where its games are, the first time, and then which game"
+                .to_owned(),
             "EMULATOR".to_owned(),
-            "SYSTEM".to_owned(),
+            "/play".to_owned(),
         ),
     };
     let mut html = format!(
@@ -52,7 +55,7 @@ pub fn main(one: Option<&Named>, others: &[Named]) -> String {
 <p>When something goes wrong, your agent asks whether you want to try to fix it. Most of the time you just go on to the next game. If you do, save a state just before it goes wrong (F2), and your agent works on the emulator's code, builds it on your machine, and starts the game from that state after each change. What your own build does is not sent: the fix goes to the emulator as a pull request, and the next build is played again.</p>
 <h2>Without an agent</h2>
 <p>The harness does all of it, so any agent will do, and none is needed:</p>
-<pre class="run"><code>./harness library {system} FOLDER
+<pre class="run"><code>./harness library {id} FOLDER
 ./harness play {id} "part of a game's name"
 ./harness played {id} RUN in-game
 ./harness send {id}</code></pre>
@@ -60,8 +63,8 @@ pub fn main(one: Option<&Named>, others: &[Named]) -> String {
 <section class="box" id="start">
 <h2>Start</h2>
 {CLONE}<p>Then run:</p>
-<pre class="run"><code>/play</code></pre>
-<p>Nothing else is needed: your agent asks {ask}, and the harness does the rest.</p>
+<pre class="run"><code>{command}</code></pre>
+<p>Nothing else is needed: your agent asks {ask}, and the harness does the rest. It remembers where your games are, on your machine, so you are asked only once.</p>
 <p class="dim">You need Linux on x86-64, a GitHub account (<code>gh auth login</code>), and games of your own. Nobody here asks for a game, a BIOS or a key, or says where to get one.</p>
 </section></div>
 "#
