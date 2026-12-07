@@ -20,18 +20,14 @@ pub fn main(one: Option<&Named>, others: &[Named]) -> String {
         Some(e) => (
             format!("Play {} games on {}, and say how they run", esc(e.console), esc(e.id)),
             format!("one of your own {} games on a build of {}", esc(e.console), esc(e.id)),
-            format!(
-                "Let me play my {} games on {}, and report how they run.",
-                esc(e.console),
-                esc(e.id)
-            ),
+            format!("which {} game you want to play on {}", esc(e.console), esc(e.id)),
             esc(e.id),
             esc(e.system),
         ),
         None => (
             "Play games, and say how they run".to_owned(),
             "one of your own games on a build of one of our emulators".to_owned(),
-            "Let me play my games, and report how they run.".to_owned(),
+            "which console and which game you want to play".to_owned(),
             "EMULATOR".to_owned(),
             "SYSTEM".to_owned(),
         ),
@@ -63,12 +59,9 @@ pub fn main(one: Option<&Named>, others: &[Named]) -> String {
 </article>
 <section class="box" id="start">
 <h2>Start</h2>
-{CLONE}<p>Then say:</p>
-<ul class="say">
-<li>{ask}
-<li>What should I play first?
-<li>That game went wrong. Can we fix it?
-</ul>
+{CLONE}<p>Then run:</p>
+<pre class="run"><code>/play</code></pre>
+<p>Nothing else is needed: your agent asks {ask}, and the harness does the rest.</p>
 <p class="dim">You need Linux on x86-64, a GitHub account (<code>gh auth login</code>), and games of your own. Nobody here asks for a game, a BIOS or a key, or says where to get one.</p>
 </section></div>
 "#

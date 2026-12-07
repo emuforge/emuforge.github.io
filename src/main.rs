@@ -420,7 +420,7 @@ fn intro() -> String {
 <ul class="say">
 <li>What is emuforge, and how can I help?
 <li>What needs doing?
-<li>Let me play my games, and report how they run.
+<li><code>/play</code> to playtest your games, and report how they run.
 <li>Run my games and tell me what broke.
 <li>Fix what stops the most games.
 <li>Start an emulator for another console.
@@ -508,7 +508,7 @@ fn start(e: &Everything) -> String {
     format!(
         "<section class=\"box\" id=\"start\">\n<h2>Work on {id}</h2>\n{CLONE}<p>Then ask it about {id}, or say what to work on:</p>\n\
          <ul class=\"say\">\n<li>How does {id} work, and how can I help?\n<li>What needs doing on {id}?\n\
-         <li>Let me play my {system} games on {id}, and report how they run.\n<li>Run my {system} games on {id} and tell me what broke.\n{fix}<li>I found a bug in {id}. Help me report it.\n</ul>\n{DOCTOR}</section>"
+         <li><code>/play</code> to playtest your {system} games on {id}, and report how they run.\n<li>Run my {system} games on {id} and tell me what broke.\n{fix}<li>I found a bug in {id}. Help me report it.\n</ul>\n{DOCTOR}</section>"
     )
 }
 
@@ -893,12 +893,16 @@ pub mod tests {
         assert!(html.contains(
             "<a href=\"/emulators/emu/play/\" aria-current=\"page\">Play and report</a>"
         ));
-        assert!(overview(&e, &Brand::default()).contains("Let me play my Console games on emu"));
+        assert!(
+            overview(&e, &Brand::default())
+                .contains("<code>/play</code> to playtest your Console games on emu")
+        );
+        assert!(html.contains("<code>/play</code></pre>\n<p>Nothing else is needed: your agent asks which Console game you want to play on emu"));
         let all = play_all(&[e]);
         assert!(all.contains("<h1>Play games, and say how they run</h1>"));
         assert!(all.contains("<a href=\"/emulators/emu/play/\">emu</a>: Console"));
         assert!(all.contains("<a href=\"/play/\">Play and report</a>"));
-        assert!(home(&[]).contains("Let me play my games, and report how they run."));
+        assert!(home(&[]).contains("<code>/play</code> to playtest your games"));
     }
 
     #[test]
