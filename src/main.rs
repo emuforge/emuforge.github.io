@@ -831,6 +831,8 @@ pub mod tests {
             reason: String::new(),
             broke: false,
             picture: None,
+            pictures: true,
+            date: None,
         }
     }
 
