@@ -46,3 +46,4 @@ article>h1:first-child{margin-top:0}article h3{margin:28px 0 8px}article li{max-
 footer{border-top:1px solid var(--line);padding:24px 0;color:var(--dim);font-size:14px}
 @media(max-width:960px){.brand nav{order:1;flex-basis:100%}}
 @media(max-width:600px){.brand{--h:64px}.brand .w{column-gap:12px}.home img{height:24px}h1{font-size:26px}.list a{grid-template-columns:72px 1fr;gap:4px 12px}.list img,.list i{width:72px;height:54px;grid-row:span 2}.list .s{font-size:14px}}
+.fields td:first-child{white-space:nowrap}.box h4{margin-top:0}

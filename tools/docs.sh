@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches every emulator's documentation: docs.sh SITE.JSON DOCS
+# Fetches every emulator's documentation: docs.sh EMULATORS.JSON DOCS
 # It is the docs folder of the emulator's own repository, all from one commit:
 # DOCS/<emulator>/docs, and the commit in DOCS/<emulator>/commit. An emulator
 # without a docs/SUMMARY.md has none. When one cannot be fetched this fails, so
@@ -10,7 +10,7 @@ export GIT_TERMINAL_PROMPT=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
-list=$(jq -r '.[].summary.emulator | [.id, .source] | @tsv' "$json")
+list=$(jq -r '.[].emulator | [.id, .source] | @tsv' "$json")
 while IFS=$'\t' read -r id source; do
   repo=$work/$id to=$out/$id
   # Only docs is fetched, and a link in it becomes a file.

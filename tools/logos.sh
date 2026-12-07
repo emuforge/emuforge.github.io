@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches every emulator's logo: logos.sh SITE.JSON LOGOS SITE
+# Fetches every emulator's logo: logos.sh EMULATORS.JSON LOGOS SITE
 # It is assets/logo/<emulator>-text.svg and -icon.svg in the emulator's own
 # repository, so there is one copy to change. Both are drawn to a PNG in
 # SITE/logos: an SVG can hold a script, and this origin is shared. The SVG of
@@ -9,7 +9,7 @@
 set -euo pipefail
 json=$1 svgs=$2 out=$3/logos
 mkdir -p "$svgs" "$out"
-jq -r '.[].summary.emulator | [.id, .source] | @tsv' "$json" | while IFS=$'\t' read -r id source; do
+jq -r '.[].emulator | [.id, .source] | @tsv' "$json" | while IFS=$'\t' read -r id source; do
   # The part of the name, the PNG's name and its height.
   while read -r part png height; do
     svg=$svgs/$id-$part.svg

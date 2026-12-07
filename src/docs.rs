@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use forge_docs::{Book, Item, Source};
-use forge_lab::api::Everything;
+use forge_lab::api::Summary;
 
 use crate::{Brand, Page, Script, esc};
 
@@ -80,8 +80,8 @@ impl Docs {
     }
 
     /// Its pages: where each one is, and its HTML.
-    pub fn pages(&self, e: &Everything, brand: &Brand) -> Vec<(String, String)> {
-        let emulator = &e.summary.emulator;
+    pub fn pages(&self, e: &Summary, brand: &Brand) -> Vec<(String, String)> {
+        let emulator = &e.emulator;
         let (base, source) = (base(&emulator.id), esc(&emulator.source));
         let pages = &self.book.pages;
         let mut all = Vec::new();

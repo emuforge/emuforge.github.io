@@ -1,5 +1,5 @@
-//! Makes emuforge.org from the hub's `site.json`:
-//! `site SITE.JSON BUILDS.JSON LOGOS DOCS OUT`.
+//! Makes emuforge.org from the hub's list of emulators (`emulators.json`):
+//! `site EMULATORS.JSON BUILDS.JSON LOGOS DOCS OUT`.
 //!
 //! BUILDS.JSON has each emulator's newest builds (`tools/builds.sh`, and [`builds`]).
 //! LOGOS has the emulators' logos as they were drawn, and OUT has them as
@@ -7,9 +7,11 @@
 //! (`tools/docs.sh`). An emulator's pages are its own site: they
 //! have its logo, its icon and the colours of its logo ([`look`]).
 //!
-//! Every page is a file that works without scripts; the search and the
-//! filters of a list need one. Names can come from strangers, so all text
-//! is escaped, and no page allows a script but the site's own.
+//! **What games do is not in the pages.** The pages of compatibility, an emulator's numbers and
+//! the cards' are filled in the browser from the hub's API (`assets/compat.js`), so they are as new
+//! as the hub, and that data is made once. The rest of a page works without scripts. Names can
+//! come from strangers, so all text is escaped, or set as text, and no page allows a script but the
+//! site's own.
 #![forbid(unsafe_code)]
 
 mod builds;
@@ -17,7 +19,6 @@ mod docs;
 mod look;
 mod play;
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -25,8 +26,9 @@ use std::process::ExitCode;
 
 use builds::{Build, Builds};
 use docs::Docs;
-use forge_lab::api::{Detail, Entry, Everything};
-use forge_lab::report::{Outcome, Stage};
+use forge_lab::api::Summary;
+use forge_lab::data::{License, Problem};
+use forge_lab::report::{Outcome, Who};
 use look::Look;
 use serde_json::Value;
 
@@ -58,13 +60,13 @@ const STATES: [(&str, &str, &str); 8] = [
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [from, builds, logos, docs, out] = &args[..] else {
-        eprintln!("usage: site SITE.JSON BUILDS.JSON LOGOS DOCS OUT");
+        eprintln!("usage: site EMULATORS.JSON BUILDS.JSON LOGOS DOCS OUT");
         return ExitCode::from(2);
     };
     let read = |file: &str| fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
     let made = read(from)
         .and_then(|text| serde_json::from_str(&text).map_err(|e| format!("{from}: {e}")))
-        .and_then(|all: Vec<Everything>| {
+        .and_then(|all: Vec<Summary>| {
             let text = read(builds)?;
             let builds = serde_json::from_str(&text).map_err(|e| format!("{builds}: {e}"))?;
             build(&all, &builds, Path::new(logos), Path::new(docs), Path::new(out))
@@ -97,8 +99,8 @@ struct Brand {
 }
 
 impl Brand {
-    fn of(e: &Everything, builds: &Value, logos: &Path, docs: &Path, out: &Path) -> Self {
-        let emulator = &e.summary.emulator;
+    fn of(e: &Summary, builds: &Value, logos: &Path, docs: &Path, out: &Path) -> Self {
+        let emulator = &e.emulator;
         let id = &emulator.id;
         let logo = out.join(format!("logos/{id}.png")).is_file();
         let look = fs::read_to_string(logos.join(format!("{id}-text.svg")))
@@ -118,17 +120,17 @@ impl Brand {
 }
 
 fn build(
-    all: &[Everything],
+    all: &[Summary],
     builds: &Value,
     logos: &Path,
     docs: &Path,
     out: &Path,
 ) -> Result<usize, String> {
-    let brands: Vec<(&Everything, Brand)> =
+    let brands: Vec<(&Summary, Brand)> =
         all.iter().map(|e| (e, Brand::of(e, builds, logos, docs, out))).collect();
     let mut pages = vec![(String::new(), home(&brands)), ("play/".to_owned(), play_all(all))];
     for (e, brand) in &brands {
-        let id = &e.summary.emulator.id;
+        let id = &e.emulator.id;
         if let Some(look) = &brand.look {
             let css = out.join(format!("logos/{id}.css"));
             fs::write(&css, look.css()).map_err(|e| format!("{}: {e}", css.display()))?;
@@ -142,10 +144,6 @@ fn build(
         pages.push((format!("{base}compatibility/"), list(e, brand)));
         pages.push((format!("{base}compatibility/problems/"), problems(e, brand)));
         pages.push((format!("{base}play/"), play_one(e, brand)));
-        for title in &e.titles {
-            let id = &title.entry.id;
-            pages.push((format!("{base}compatibility/{id}/"), detail(e, brand, title)));
-        }
     }
     let count = pages.len();
     for (path, html) in pages {
@@ -196,8 +194,8 @@ fn query(text: &str) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Script {
     None,
-    /// Searches a list of titles that is in the page.
-    Titles,
+    /// Fills in what games do from the hub's API (`assets/compat.js`), with the site's words for it.
+    Compat,
     /// Searches the documentation, in a file that it fetches.
     Docs,
 }
@@ -228,11 +226,18 @@ impl Shell<'_> {
             format!("<meta name=\"description\" content=\"{}\">\n", esc(self.about))
         };
         let (script, connect) = match self.script {
-            Script::None => ("", ""),
-            Script::Titles => ("<script src=\"/assets/search.js\" defer></script>\n", ""),
-            Script::Docs => {
-                ("<script src=\"/assets/docs.js\" defer></script>\n", " connect-src 'self';")
-            }
+            Script::None => (String::new(), ""),
+            Script::Compat => (
+                format!(
+                    "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n",
+                    compat_words()
+                ),
+                " connect-src 'self';",
+            ),
+            Script::Docs => (
+                "<script src=\"/assets/docs.js\" defer></script>\n".to_owned(),
+                " connect-src 'self';",
+            ),
         };
         format!(
             "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -255,6 +260,11 @@ const LOGO_DARK: &str =
 
 /// One of emuforge's own pages.
 fn page(title: &str, about: &str, main: &str) -> String {
+    page_with(title, about, main, Script::None)
+}
+
+/// One of emuforge's own pages, with a script.
+fn page_with(title: &str, about: &str, main: &str, script: Script) -> String {
     let title = if title == "emuforge" { title.to_owned() } else { format!("{title} | emuforge") };
     Shell {
         title: &title,
@@ -262,11 +272,11 @@ fn page(title: &str, about: &str, main: &str) -> String {
         head: ICON,
         header: &format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
-             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/api/v1/emulators.json\">API</a></nav></header>"
+             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav></header>"
         ),
         main,
         footer: "",
-        script: Script::None,
+        script,
     }
     .html()
 }
@@ -275,7 +285,7 @@ fn page(title: &str, about: &str, main: &str) -> String {
 /// links, and emuforge's logo at the end, which goes back to emuforge.
 /// `here` is the page's address when the links have it.
 struct Page<'a> {
-    e: &'a Everything,
+    e: &'a Summary,
     brand: &'a Brand,
     here: &'a str,
     title: &'a str,
@@ -285,7 +295,7 @@ struct Page<'a> {
 
 impl Page<'_> {
     fn html(&self, main: &str) -> String {
-        let emulator = &self.e.summary.emulator;
+        let emulator = &self.e.emulator;
         let id = esc(&emulator.id);
         let base = format!("/emulators/{}/", emulator.id);
         let mut head = if self.brand.icon {
@@ -336,39 +346,6 @@ impl Page<'_> {
             script: self.script,
         }
         .html()
-    }
-}
-
-/// The index in [`STATES`] of a title's state.
-fn state(e: &Entry) -> usize {
-    let class = match (e.stage, e.outcome) {
-        (None, _) => "untested",
-        _ if e.broke => "broke",
-        (Some(Stage::Nothing), _) => "none",
-        (Some(Stage::Playable), _) => "playable",
-        (Some(Stage::InGame), _) => "in-game",
-        (_, Some(outcome)) if outcome != Outcome::Running => "stops",
-        (Some(Stage::Responds), _) => "responds",
-        _ => "starts",
-    };
-    STATES.iter().position(|(c, ..)| *c == class).unwrap_or(STATES.len() - 1)
-}
-
-fn tag(e: &Entry) -> String {
-    let (class, name, _) = STATES[state(e)];
-    format!("<span class=\"s {class}\">{name}</span>")
-}
-
-/// How a session ended, in words.
-const fn ended(outcome: Outcome) -> &'static str {
-    match outcome {
-        Outcome::Running => "Still running at the end",
-        Outcome::Relaunched => "The game restarts itself, which is not supported yet",
-        Outcome::Exited => "The game ended by itself",
-        Outcome::Fatal => "The emulator stopped the game",
-        Outcome::BootError => "The game could not be started",
-        Outcome::Crashed => "The emulator crashed",
-        Outcome::Hung => "The emulator stopped responding",
     }
 }
 
@@ -430,37 +407,32 @@ fn intro() -> String {
     )
 }
 
-fn home(all: &[(&Everything, Brand)]) -> String {
+fn home(all: &[(&Summary, Brand)]) -> String {
     let mut main = intro();
     main.push_str("<h2 class=\"part\" id=\"emulators\">Emulators</h2><ul class=\"cards\">\n");
     for (e, brand) in all {
         main.push_str(&card(e, brand));
     }
     main.push_str("</ul>");
-    page(
+    // The cards' numbers come from the hub
+    page_with(
         "emuforge",
         "Open source emulators in Rust, built and maintained by people and their AI agents. Clone the harness, start your agent, and ask or build.",
         &main,
+        Script::Compat,
     )
 }
 
 /// An emulator on the first page. All of the card goes to its site, except
 /// for the link to its games.
-fn card(e: &Everything, brand: &Brand) -> String {
-    let s = &e.summary;
-    let id = esc(&s.emulator.id);
-    let games = if s.tested == 0 {
-        "<span class=\"dim\">No results yet</span>".to_owned()
-    } else {
-        let of = if s.tested == s.titles { String::new() } else { format!(" of {}", s.titles) };
-        let games = if s.titles == 1 { "game" } else { "games" };
-        format!("<a href=\"/emulators/{id}/compatibility/\">{}{of} {games} tested</a>", s.tested)
-    };
+fn card(e: &Summary, brand: &Brand) -> String {
+    let id = esc(&e.emulator.id);
+    // How many of its games were tested is filled in from the hub
     format!(
-        "<li><a class=\"to\" href=\"/emulators/{id}/\">{}</a><h3>{}</h3><p>{}</p><p class=\"games\">{games}</p></li>\n",
-        logo(&s.emulator.id, brand),
-        esc(&s.emulator.system_name),
-        esc(&s.emulator.about),
+        "<li><a class=\"to\" href=\"/emulators/{id}/\">{}</a><h3>{}</h3><p>{}</p><p class=\"games\" data-tested=\"{id}\"></p></li>\n",
+        logo(&e.emulator.id, brand),
+        esc(&e.emulator.system_name),
+        esc(&e.emulator.about),
     )
 }
 
@@ -497,10 +469,10 @@ fn downloads(source: &str, builds: &Builds) -> String {
 }
 
 /// How to start working on an emulator with the harness.
-fn start(e: &Everything) -> String {
-    let id = esc(&e.summary.emulator.id);
-    let system = esc(&e.summary.emulator.system_name);
-    let fix = if e.summary.tested == 0 {
+fn start(e: &Summary) -> String {
+    let id = esc(&e.emulator.id);
+    let system = esc(&e.emulator.system_name);
+    let fix = if e.tested == 0 {
         String::new()
     } else {
         format!("<li>Fix what stops the most games on {id}.\n")
@@ -513,13 +485,13 @@ fn start(e: &Everything) -> String {
 }
 
 /// How an emulator is named on the pages about playing games for a report.
-fn named(e: &Everything) -> play::Named<'_> {
-    let emulator = &e.summary.emulator;
+fn named(e: &Summary) -> play::Named<'_> {
+    let emulator = &e.emulator;
     play::Named { id: &emulator.id, console: &emulator.system_name }
 }
 
 /// emuforge's page about playing games for a report, with a link to each emulator's.
-fn play_all(all: &[Everything]) -> String {
+fn play_all(all: &[Summary]) -> String {
     let others: Vec<play::Named> = all.iter().map(named).collect();
     page(
         "Play and report",
@@ -529,8 +501,8 @@ fn play_all(all: &[Everything]) -> String {
 }
 
 /// An emulator's page about playing games for a report.
-fn play_one(e: &Everything, brand: &Brand) -> String {
-    let id = &e.summary.emulator.id;
+fn play_one(e: &Summary, brand: &Brand) -> String {
+    let id = &e.emulator.id;
     Page {
         e,
         brand,
@@ -552,8 +524,8 @@ fn vision(id: &str) -> String {
     )
 }
 
-fn overview(e: &Everything, brand: &Brand) -> String {
-    let s = &e.summary;
+fn overview(e: &Summary, brand: &Brand) -> String {
+    let s = e;
     let id = esc(&s.emulator.id);
     let words = brand.docs.as_ref().and_then(Docs::overview);
     let title = words.map_or("", |page| &page.title);
@@ -567,28 +539,12 @@ fn overview(e: &Everything, brand: &Brand) -> String {
         words.map_or("", |page| &page.html),
         start(e),
     );
-    match (&s.updated, &s.commit) {
-        (Some(updated), Some(commit)) => {
-            let commit = esc(commit);
-            let _ = write!(
-                main,
-                "<div class=\"facts\"><div><b>{}</b>games listed</div><div><b>{}</b>tested</div><div><b>{}</b>showed a picture and kept running</div><div><b>{}</b>may have broken</div></div><p class=\"dim\">Last results: {}, build <a href=\"https://github.com/{}/commit/{commit}\"><code>{commit}</code></a>.</p>",
-                s.titles,
-                s.tested,
-                s.lasted,
-                s.broke,
-                esc(updated),
-                esc(&s.emulator.source),
-            );
-        }
-        _ => main.push_str("<p>No results yet.</p>"),
-    }
-    if !e.titles.is_empty() {
-        let _ = write!(
-            main,
-            "<p><a href=\"/emulators/{id}/compatibility/\">Find a game</a> or see <a href=\"/emulators/{id}/compatibility/problems/\">what stops games</a>.</p>"
-        );
-    }
+    // How its games do is filled in from the hub
+    let _ = write!(
+        main,
+        "<div data-facts=\"{id}\" data-source=\"{}\"><p class=\"dim\">Getting the newest results from the hub…</p></div>",
+        esc(&s.emulator.source)
+    );
     main.push_str(&vision(&id));
     Page {
         e,
@@ -596,262 +552,121 @@ fn overview(e: &Everything, brand: &Brand) -> String {
         here: &format!("/emulators/{}/", s.emulator.id),
         title: &s.emulator.id,
         about: &s.emulator.about,
-        script: Script::None,
+        script: Script::Compat,
     }
     .html(&main)
 }
 
-fn list(e: &Everything, brand: &Brand) -> String {
-    let s = &e.summary;
+/// Where compat.js puts a view of an emulator's games: `list`, which is also one game's with
+/// `?game=ID`, or `problems`. Without scripts, it says where the data is.
+fn compat(e: &Summary, view: &str) -> String {
+    let id = esc(&e.emulator.id);
+    format!(
+        "<div id=\"compat\" data-view=\"{view}\" data-emulator=\"{id}\" data-source=\"{}\" data-console=\"{}\">\
+         <p class=\"dim\">Getting the newest results from the hub…</p>\
+         <noscript><p>This page shows the newest results from <a href=\"/hub/\">the hub's API</a> with JavaScript. \
+         Without it, they are in <a href=\"/hub/api/v1/{id}/titles.json\">{id}'s titles.json</a>.</p></noscript></div>",
+        esc(&e.emulator.source),
+        esc(&e.emulator.system_name),
+    )
+}
+
+fn list(e: &Summary, brand: &Brand) -> String {
+    let s = e;
     let base = format!("/emulators/{}/compatibility/", s.emulator.id);
     let about = format!(
         "Which {} games run on {}, with pictures and test results.",
         s.emulator.system_name, s.emulator.id
     );
     let title = format!("{} compatibility", s.emulator.id);
-    // Nothing to search yet
-    if e.titles.is_empty() {
-        let main = "<h1>Does your game run?</h1><p>No results yet. They come from people who run their own games, and the <a href=\"https://github.com/emuforge/harness\">harness</a> says how.</p>";
-        return Page { e, brand, here: &base, title: &title, about: &about, script: Script::None }
-            .html(main);
-    }
-    let mut main = String::new();
-    main.push_str("<h1>Does your game run?</h1><div id=\"find\" hidden><input id=\"q\" type=\"search\" placeholder=\"Name, initials or title ID\" aria-label=\"Find a game\" autocomplete=\"off\"><div class=\"bar\">");
-    for (class, name, about) in STATES {
-        let _ = write!(
-            main,
-            "<button type=\"button\" data-filter=\"{class}\" aria-pressed=\"false\" title=\"{}\"><span class=\"s {class}\">{name}</span> <b></b></button>",
-            esc(about)
-        );
-    }
-    main.push_str("</div><select id=\"publisher\" aria-label=\"Publisher\"><option value=\"\">All publishers</option>");
-    let publishers: BTreeSet<&str> =
-        e.titles.iter().map(|t| t.entry.publisher.as_str()).filter(|p| !p.is_empty()).collect();
-    for publisher in publishers {
-        let _ = write!(main, "<option>{}</option>", esc(publisher));
-    }
-    main.push_str("</select><p id=\"count\" class=\"dim\" role=\"status\"></p></div><ul class=\"list\" id=\"list\">\n");
-    for title in &e.titles {
-        let t = &title.entry;
-        let names = std::iter::once(&t.name).chain(&t.aliases).map(|n| n.replace('|', " "));
-        let picture = t.picture.as_ref().map_or_else(
-            || "<i></i>".to_owned(),
-            |p| {
-                format!(
-                    "<img src=\"{}.webp\" alt=\"\" width=\"96\" height=\"72\" loading=\"lazy\">",
-                    esc(p)
-                )
-            },
-        );
-        let _ = writeln!(
-            main,
-            "<li data-id=\"{id}\" data-status=\"{}\" data-publisher=\"{publisher}\" data-names=\"{}\"><a href=\"{id}/\">{picture}<span><b>{}</b><small>{publisher}</small></span>{}</a>",
-            STATES[state(t)].0,
-            esc(&names.collect::<Vec<_>>().join("|")),
-            esc(&t.name),
-            tag(t),
-            id = esc(&t.id),
-            publisher = esc(&t.publisher),
-        );
-    }
-    main.push_str("</ul><h2>What the states mean</h2><dl>");
-    for (class, name, about) in STATES {
-        let _ = write!(main, "<dt><span class=\"s {class}\">{name}</span><dd>{about}");
-    }
-    main.push_str("</dl>");
-    Page { e, brand, here: &base, title: &title, about: &about, script: Script::Titles }.html(&main)
+    Page { e, brand, here: &base, title: &title, about: &about, script: Script::Compat }
+        .html(&compat(e, "list"))
 }
 
-fn problems(e: &Everything, brand: &Brand) -> String {
-    let base = format!("/emulators/{}/compatibility/", e.summary.emulator.id);
-    let mut groups: BTreeMap<(Outcome2, &str), Vec<&Entry>> = BTreeMap::new();
-    for t in e.titles.iter().map(|t| &t.entry) {
-        if let Some(outcome) = t.outcome.filter(|o| *o != Outcome::Running) {
-            groups.entry((Outcome2(outcome.name()), t.reason.as_str())).or_default().push(t);
-        }
-    }
-    let silent: Vec<&Entry> = e
-        .titles
-        .iter()
-        .map(|t| &t.entry)
-        .filter(|t| t.stage == Some(Stage::Nothing) && t.outcome == Some(Outcome::Running))
-        .collect();
-    let mut groups: Vec<(String, &str, Vec<&Entry>)> = groups
-        .into_iter()
-        .map(|((name, reason), titles)| {
-            let outcome = Outcome::ALL.into_iter().find(|o| o.name() == name.0);
-            (outcome.map_or("", ended).to_owned(), reason, titles)
-        })
-        .collect();
-    if !silent.is_empty() {
-        groups.push(("Keeps running without a picture".into(), "", silent));
-    }
-    groups.sort_by_key(|(_, _, titles)| std::cmp::Reverse(titles.len()));
-    let mut main = String::new();
-    let _ = write!(
-        main,
-        "<h1>What stops games</h1><p>From each game's newest result. The cause that stops the most games comes first. Games with the same error can still have different causes.</p>"
-    );
-    if groups.is_empty() {
-        main.push_str("<p>Nothing has stopped a game yet.</p>");
-    }
-    for (name, reason, titles) in groups {
-        let n = titles.len();
-        let _ = write!(main, "<h2>{name}: {n} {}</h2>", if n == 1 { "game" } else { "games" });
-        if !reason.is_empty() {
-            let _ = write!(main, "<p><code>{}</code></p>", esc(reason));
-        }
-        main.push_str("<ul class=\"titles\">");
-        for t in titles {
-            let _ = write!(main, "<li><a href=\"{base}{}/\">{}</a>", esc(&t.id), esc(&t.name));
-        }
-        main.push_str("</ul>");
-    }
-    let here = format!("{base}problems/");
-    let title = format!("What stops games on {}", e.summary.emulator.id);
-    Page { e, brand, here: &here, title: &title, about: "", script: Script::None }.html(&main)
+fn problems(e: &Summary, brand: &Brand) -> String {
+    let here = format!("/emulators/{}/compatibility/problems/", e.emulator.id);
+    let title = format!("What stops games on {}", e.emulator.id);
+    Page { e, brand, here: &here, title: &title, about: "", script: Script::Compat }
+        .html(&compat(e, "problems"))
 }
 
-/// An outcome's name, as a key to group by.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Outcome2(&'static str);
+/// How a session ended, in words.
+const fn ended(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::Running => "Still running at the end",
+        Outcome::Relaunched => "The game restarts itself, which is not supported yet",
+        Outcome::Exited => "The game ended by itself",
+        Outcome::Fatal => "The emulator stopped the game",
+        Outcome::BootError => "The game could not be started",
+        Outcome::Crashed => "The emulator crashed",
+        Outcome::Hung => "The emulator stopped responding",
+    }
+}
 
-fn detail(e: &Everything, brand: &Brand, title: &Detail) -> String {
-    let t = &title.entry;
-    let emulator = &e.summary.emulator;
-    let name = esc(&t.name);
-    let (class, label, about) = STATES[state(t)];
-    let mut main = String::new();
-    let _ = write!(
-        main,
-        "<h1>{name}</h1><p class=\"dim\">{}</p><div class=\"box\"><p><b class=\"s {class}\">{label}</b></p><p>{about}</p>",
-        esc(&t.publisher)
-    );
-    if let Some(outcome) = t.outcome.filter(|o| *o != Outcome::Running) {
-        let _ = write!(
-            main,
-            "<p>{}. <a href=\"../problems/\">Games with the same problem</a></p>",
-            ended(outcome)
-        );
+/// Who ran a session, in words.
+const fn run_by(who: Who) -> &'static str {
+    match who {
+        Who::Unattended => "Automatic test",
+        Who::Agent => "Agent",
+        Who::Person => "Person",
     }
-    if !t.reason.is_empty() {
-        let _ = write!(main, "<p><code>{}</code></p>", esc(&t.reason));
-    }
-    main.push_str("</div>");
-    if !title.known.is_empty() {
-        main.push_str("<h2>Known problems</h2><ul>");
-        for known in &title.known {
-            let _ = write!(main, "<li>{}", known.problem.words());
-            if !known.release.is_empty() {
-                let _ = write!(main, " (<code>{}</code>)", esc(&known.release));
-            }
-            main.push_str("</li>");
+}
+
+/// The site's words for what the hub's data says, which compat.js shows: the states, how a
+/// session ended, who ran it, what is known to be wrong and a movie's license, by their names in
+/// the data. Every value of each is here, as the matches say. Made safe inside `<script>`.
+fn compat_words() -> String {
+    use serde_json::{Map, Value, json};
+    let states: Vec<Value> = STATES.iter().map(|(c, n, a)| json!([c, n, a])).collect();
+    let ended: Map<String, Value> =
+        Outcome::ALL.iter().map(|o| (o.name().to_owned(), json!(ended(*o)))).collect();
+    let who = [Who::Unattended, Who::Agent, Who::Person];
+    let by: Map<String, Value> =
+        who.iter().map(|w| (w.name().to_owned(), json!(run_by(*w)))).collect();
+    let problems: Map<String, Value> =
+        every_problem().iter().map(|p| (in_files(p), json!(p.words()))).collect();
+    let licenses: Map<String, Value> =
+        every_license().iter().map(|l| (in_files(l), json!([l.name(), l.link()]))).collect();
+    json!({"states": states, "ended": ended, "by": by, "problems": problems, "licenses": licenses})
+        .to_string()
+        .replace("</", "<\\/")
+}
+
+/// A value of the data's, by its name in the files.
+fn in_files(value: &impl serde::Serialize) -> String {
+    serde_json::to_value(value).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// Every problem that a title can be known to have. The match fails to build when there is another.
+fn every_problem() -> [Problem; 5] {
+    let all =
+        [Problem::NoPicture, Problem::Garbled, Problem::Stops, Problem::Crashes, Problem::NoSound];
+    for p in all {
+        match p {
+            Problem::NoPicture
+            | Problem::Garbled
+            | Problem::Stops
+            | Problem::Crashes
+            | Problem::NoSound => {}
         }
-        main.push_str("</ul>");
     }
-    if !title.pictures.is_empty() {
-        main.push_str("<ul class=\"shots\">");
-        for (n, picture) in title.pictures.iter().enumerate() {
-            let p = esc(picture);
-            let _ = write!(
-                main,
-                "<li><a href=\"{p}.webp\"><img src=\"{p}.webp\" alt=\"{name}, picture {}\" width=\"320\" height=\"240\" loading=\"lazy\"></a>",
-                n + 1
-            );
+    all
+}
+
+/// Every license that a movie can have. The match fails to build when there is another.
+fn every_license() -> [License; 2] {
+    let all = [License::CcBy2, License::CcBy4];
+    for l in all {
+        match l {
+            License::CcBy2 | License::CcBy4 => {}
         }
-        main.push_str("</ul>");
     }
-    if !title.results.is_empty() {
-        main.push_str("<h2>Results</h2><div class=\"wide\"><table><tr><th>Date<th>Build<th>Run by<th>What happened<th>Machine</tr>");
-        for r in &title.results {
-            let picture = r.run.first_picture.map_or_else(
-                || "No picture".to_owned(),
-                |s| format!("First picture after {s:.1} s"),
-            );
-            let by = match r.run.method.name() {
-                "unattended" => "Automatic test",
-                "agent" => "Agent",
-                _ => "Person",
-            };
-            let commit = esc(&r.commit);
-            let movie = r.run.movie.as_ref().map_or_else(String::new, |m| {
-                format!(
-                    "<small>Run to its end by <a href=\"{}\">a movie</a> by {} (<a href=\"{}\">{}</a>)</small>",
-                    esc(&m.source),
-                    esc(&m.authors.join(", ")),
-                    m.license.link(),
-                    m.license.name(),
-                )
-            });
-            let _ = write!(
-                main,
-                "<tr><td>{}<td><a href=\"https://github.com/{}/commit/{commit}\"><code>{commit}</code></a><td>{by}<td>{}<small>{picture}, ran for {:.0} s</small>{movie}<td>{}<small>{} {}, {}</small></tr>",
-                esc(&r.date),
-                esc(&emulator.source),
-                ended(r.run.outcome),
-                r.run.seconds,
-                esc(&r.host.cpu),
-                esc(&r.host.os),
-                esc(&r.host.arch),
-                esc(&r.run.backend),
-            );
-        }
-        main.push_str("</table></div>");
-    }
-    let issue = query(&format!("{} ({})", t.name, t.id));
-    let _ = write!(
-        main,
-        "<h2>About this game</h2><p>Title ID <code>{}</code>{}</p><p><a href=\"https://github.com/{source}/issues?q={issue_id}\">Known issues</a> or <a href=\"https://github.com/{source}/issues/new?title={issue}\">report a problem</a>.</p>",
-        esc(&t.id),
-        if t.aliases.is_empty() {
-            String::new()
-        } else {
-            format!(". Also known as {}", esc(&t.aliases.join(", ")))
-        },
-        source = esc(&emulator.source),
-        issue_id = query(&format!("is:issue {}", t.id)),
-    );
-    let about = format!("{} on {}: {label}. {about}", t.name, emulator.id);
-    let title = format!("{} on {}", t.name, emulator.id);
-    Page { e, brand, here: "", title: &title, about: &about, script: Script::None }.html(&main)
+    all
 }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
-
-    fn entry(stage: Option<Stage>, outcome: Option<Outcome>) -> Entry {
-        Entry {
-            id: "1".into(),
-            name: "<script>alert('x')</script>".into(),
-            aliases: vec!["a\"|b".into()],
-            publisher: String::new(),
-            stage,
-            outcome,
-            reason: String::new(),
-            broke: false,
-            picture: None,
-            pictures: true,
-            date: None,
-        }
-    }
-
-    fn name(e: &Entry) -> &'static str {
-        STATES[state(e)].0
-    }
-
-    #[test]
-    fn a_state_says_what_a_reader_needs_first() {
-        let running = Some(Outcome::Running);
-        assert_eq!(name(&entry(None, None)), "untested");
-        assert_eq!(name(&entry(Some(Stage::Picture), running)), "starts");
-        assert_eq!(name(&entry(Some(Stage::Picture), Some(Outcome::Fatal))), "stops");
-        assert_eq!(name(&entry(Some(Stage::Nothing), Some(Outcome::Fatal))), "none");
-        assert_eq!(name(&entry(Some(Stage::Playable), running)), "playable");
-        assert_eq!(name(&entry(Some(Stage::Responds), running)), "responds");
-        let broke = Entry { broke: true, ..entry(Some(Stage::InGame), running) };
-        assert_eq!(name(&broke), "broke");
-    }
 
     #[test]
     fn an_emulator_without_a_logo_has_its_name() {
@@ -860,27 +675,42 @@ pub mod tests {
         assert!(logo("emu", &brand).contains("alt=\"emu\""));
     }
 
-    pub fn emulator() -> Everything {
+    pub fn emulator() -> Summary {
         let text = serde_json::json!({
-            "summary": {
-                "emulator": {"schema": 1, "id": "emu", "system": "console", "system_name": "Console",
-                    "about": "About.", "source": "o/r", "docs": "/emu/", "media": "/m/"},
-                "titles": 1, "tested": 0, "lasted": 0, "broke": 0, "batches": 0,
-                "updated": null, "commit": null
-            },
-            "titles": [{"entry": entry(None, None), "pictures": [], "results": []}]
+            "emulator": {"schema": 1, "id": "emu", "system": "console", "system_name": "Console",
+                "about": "About.", "source": "o/r", "docs": "/emu/", "media": "/m/"},
+            "titles": 1, "tested": 0, "lasted": 0, "broke": 0, "batches": 0,
+            "updated": null, "commit": null
         });
         serde_json::from_value(text).unwrap()
     }
 
-    fn pages(e: &Everything, brand: &Brand) -> [String; 5] {
-        [
-            overview(e, brand),
-            list(e, brand),
-            problems(e, brand),
-            detail(e, brand, &e.titles[0]),
-            play_one(e, brand),
-        ]
+    fn pages(e: &Summary, brand: &Brand) -> [String; 4] {
+        [overview(e, brand), list(e, brand), problems(e, brand), play_one(e, brand)]
+    }
+
+    #[test]
+    fn what_games_do_is_filled_in_from_the_hub_with_the_sites_words() {
+        let e = emulator();
+        let brand = Brand::default();
+        for (html, view) in [(list(&e, &brand), "list"), (problems(&e, &brand), "problems")] {
+            assert!(html.contains(&format!("<div id=\"compat\" data-view=\"{view}\" data-emulator=\"emu\" data-source=\"o/r\" data-console=\"Console\">")));
+            assert!(html.contains("<script src=\"/assets/compat.js\" defer></script>"));
+            assert!(html.contains("connect-src 'self'"), "it may fetch from the hub");
+            assert!(
+                html.contains("<a href=\"/hub/api/v1/emu/titles.json\">"),
+                "without scripts, where the data is"
+            );
+        }
+        assert!(overview(&e, &brand).contains("<div data-facts=\"emu\" data-source=\"o/r\">"));
+        assert!(home(&[(&e, brand)]).contains("<p class=\"games\" data-tested=\"emu\"></p>"));
+        let words: serde_json::Value = serde_json::from_str(&compat_words()).unwrap();
+        assert_eq!(words["states"].as_array().unwrap().len(), STATES.len());
+        assert_eq!(words["ended"]["fatal"], "The emulator stopped the game");
+        assert_eq!(words["by"]["person"], "Person");
+        assert_eq!(words["problems"]["garbled"], "Some graphics are scrambled or missing");
+        assert_eq!(words["licenses"]["cc-by-4.0"][0], "CC BY 4.0");
+        assert!(!compat_words().contains("</"), "nothing can end the script element");
     }
 
     #[test]
@@ -904,18 +734,6 @@ pub mod tests {
         assert!(all.contains("<a href=\"/play/\">Play and report</a>"));
         assert!(all.contains("<code>/play</code></pre>\n<p>Nothing else is needed: your agent asks which console you want to play"));
         assert!(home(&[]).contains("<code>/play</code> to playtest your games"));
-    }
-
-    #[test]
-    fn what_is_known_to_be_wrong_is_on_the_games_page() {
-        let mut e = emulator();
-        let brand = Brand::default();
-        assert!(!detail(&e, &brand, &e.titles[0]).contains("Known problems"));
-        let known = r#"[{"problem": "garbled"}, {"problem": "no-picture", "release": "usa-1<"}]"#;
-        e.titles[0].known = serde_json::from_str(known).unwrap();
-        let html = detail(&e, &brand, &e.titles[0]);
-        assert!(html.contains("<li>Some graphics are scrambled or missing</li>"));
-        assert!(html.contains("Shows no picture, or almost none (<code>usa-1&lt;</code>)"));
     }
 
     #[test]
@@ -960,18 +778,6 @@ pub mod tests {
     }
 
     #[test]
-    fn an_emulator_without_games_has_nothing_to_search() {
-        let mut e = emulator();
-        assert!(list(&e, &Brand::default()).contains("/assets/search.js"));
-        assert!(overview(&e, &Brand::default()).contains("Find a game"));
-        e.titles.clear();
-        let html = list(&e, &Brand::default());
-        assert!(html.contains("No results yet."));
-        assert!(!html.contains("/assets/search.js") && !html.contains("id=\"find\""));
-        assert!(!overview(&e, &Brand::default()).contains("Find a game"));
-    }
-
-    #[test]
     fn the_first_page_says_how_to_start_and_then_has_a_card_for_each_emulator() {
         let e = emulator();
         let html = home(&[(&e, Brand::default()), (&e, Brand::default())]);
@@ -1011,29 +817,17 @@ pub mod tests {
         // The first page that a reader sees says how to start on this emulator.
         assert!(html.contains("What needs doing on emu?") && html.contains("my Console games"));
         assert!(!html.contains("what stops the most games on emu"));
-        e.summary.tested = 1;
+        e.tested = 1;
         assert!(overview(&e, &brand).contains("what stops the most games on emu"));
         assert!(html.contains("Part of emuforge"));
         assert!(html.contains(">GitHub</a>") && !html.contains(">Source</a>"));
     }
 
     #[test]
-    fn a_card_says_how_many_games_were_tested() {
-        let mut e = emulator();
-        assert!(card(&e, &Brand::default()).contains("No results yet"));
-        for (titles, tested, says) in
-            [(1, 1, ">1 game tested<"), (9, 9, ">9 games tested<"), (9, 4, ">4 of 9 games tested<")]
-        {
-            (e.summary.titles, e.summary.tested) = (titles, tested);
-            assert!(card(&e, &Brand::default()).contains(says), "{says}");
-        }
-    }
-
-    #[test]
     fn a_card_cannot_have_markup_from_an_emulator() {
         let mut e = emulator();
-        e.summary.emulator.system_name = "<script>".into();
-        e.summary.emulator.about = "<img>".into();
+        e.emulator.system_name = "<script>".into();
+        e.emulator.about = "<img>".into();
         let html = card(&e, &Brand::default());
         assert!(html.contains("&lt;script&gt;") && html.contains("&lt;img&gt;"));
     }
@@ -1041,10 +835,9 @@ pub mod tests {
     #[test]
     fn a_name_cannot_put_markup_in_a_page_or_an_address() {
         let e = emulator();
-        for html in pages(&e, &Brand::default()) {
-            assert!(!html.contains("<script>alert"));
-        }
-        assert!(list(&e, &Brand::default()).contains("a&quot; b"));
+        let mut e = e;
+        e.emulator.system_name = "<b>\"x".into();
+        assert!(list(&e, &Brand::default()).contains("data-console=\"&lt;b&gt;&quot;x\""));
         assert_eq!(query("a b&c"), "a%20b%26c");
     }
 }

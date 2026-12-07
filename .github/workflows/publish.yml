@@ -19,15 +19,17 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo test --locked
-      - name: Fetch the hub's data
-        run: curl -fsSL --proto '=https' --retry 3 -o site.json "https://$GITHUB_REPOSITORY_OWNER.github.io/hub/api/v1/site.json"
-      - run: tools/builds.sh site.json builds.json
+      - run: node --test tools/compat.test.js
+      # Only the list of emulators: what their games do is read from the hub in the browser
+      - name: Fetch the hub's emulators
+        run: curl -fsSL --proto '=https' --retry 3 -o emulators.json "https://$GITHUB_REPOSITORY_OWNER.github.io/hub/api/v1/emulators.json"
+      - run: tools/builds.sh emulators.json builds.json
         env:
           GH_TOKEN: ${{ github.token }}
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
-      - run: tools/logos.sh site.json logos site
-      - run: tools/docs.sh site.json docs
-      - run: cargo run --release --locked -- site.json builds.json logos docs site
+      - run: tools/logos.sh emulators.json logos site
+      - run: tools/docs.sh emulators.json docs
+      - run: cargo run --release --locked -- emulators.json builds.json logos docs site
       - run: cp -r assets site/assets
       - run: du -sh site && find site -type f | wc -l
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

@@ -1,7 +1,7 @@
 # emuforge.org
 
 Makes <https://emuforge.org> from the [hub](https://github.com/emuforge/hub)'s
-`site.json`, and each emulator's logo, newest builds and `docs` folder. How it fits with the other repositories is in
+list of emulators (`emulators.json`), and each emulator's logo, newest builds and `docs` folder. How it fits with the other repositories is in
 [forge](https://github.com/emuforge/forge#how-it-fits-together).
 
 | Address | What |
@@ -9,10 +9,10 @@ Makes <https://emuforge.org> from the [hub](https://github.com/emuforge/hub)'s
 | `/` | what emuforge is, how to start with the harness, and a card for each emulator |
 | `/emulators/<emulator>/` | an emulator: its builds, what it is, how to work on it, its results and emuforge |
 | `/emulators/<emulator>/docs/` | its documentation, with search |
-| `/emulators/<emulator>/compatibility/` | its games, with search |
-| `/emulators/<emulator>/compatibility/<id>/` | a game |
+| `/emulators/<emulator>/compatibility/` | its games, with search; with `?game=<id>`, a game |
 | `/emulators/<emulator>/compatibility/problems/` | what stops games |
 | `/play/`, `/emulators/<emulator>/play/` | how a person plays their own games on a build, and their agent reports how far each got (the harness's `play`) |
+| `/hub/` | the hub's API, documented: made by the hub, which the header links to as **Hub API** |
 
 This repository has the organisation's domain, so every other repository's
 Pages is under it: `/hub/` is the API, and `/<emulator>-compatibility/` an
@@ -20,10 +20,16 @@ emulator's pictures. They are all one origin:
 **keep no sign-in or secret in a browser here**, and name no page of this
 site like a repository.
 
-- Every page is a file that works without scripts. Only the searches and the
-  filters need one. The documentation's fetches `search.json` when it is used.
-- Names can come from strangers. All text is escaped, and the pages allow no
-  script or picture from elsewhere.
+- **What games do is read from the hub in the browser,** each time a page is opened, and is never in
+  the site's pages: the compatibility pages, an emulator's numbers and the cards' are filled by
+  [`assets/compat.js`](assets/compat.js) from `/hub/api/v1/`, so they are as new as the hub, and the
+  data is made once. The site's words for it (the states, how a run ended, problems, licenses) are
+  made from forge's types and are in each such page as JSON. `node --test tools/compat.test.js`
+  checks what the script works out. Without scripts, a page says where the data is.
+- Every other page is a file that works without scripts. The documentation's search
+  fetches `search.json` when it is used.
+- Names can come from strangers. All text is escaped, or set as text by the script, and the
+  pages allow no script or picture from elsewhere.
 - **An emulator's pages are its own site,** and not emuforge's with another
   name. Its logo comes first, and its icon, titles and colours are its own.
   All of them have the same header, with emuforge's logo at the top right as
@@ -52,11 +58,11 @@ site like a repository.
   The SVGs are never published.
 
 ```
-curl -fsSLo site.json https://emuforge.org/hub/api/v1/site.json
-tools/builds.sh site.json builds.json    # gh has to be signed in
-tools/logos.sh site.json logos site
-tools/docs.sh site.json docs    # or put your own in docs/<emulator>/docs, and any word in docs/<emulator>/commit
-cargo run --release -- site.json builds.json logos docs site && cp -r assets site/assets
+curl -fsSLo emulators.json https://emuforge.org/hub/api/v1/emulators.json
+tools/builds.sh emulators.json builds.json    # gh has to be signed in
+tools/logos.sh emulators.json logos site
+tools/docs.sh emulators.json docs    # or put your own in docs/<emulator>/docs, and any word in docs/<emulator>/commit
+cargo run --release -- emulators.json builds.json logos docs site && cp -r assets site/assets
 python3 -m http.server -d site
 ```
 
