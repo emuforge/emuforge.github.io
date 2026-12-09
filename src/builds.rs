@@ -3,8 +3,9 @@
 use serde_json::Value;
 
 /// How a file's name says which platform it is for, and what that is called.
-const PLATFORMS: [(&str, &str); 3] = [
+const PLATFORMS: [(&str, &str); 4] = [
     ("-x86_64-linux-", "Linux (x86-64)"),
+    ("-universal-macos", "macOS"),
     ("-arm64-macos", "macOS (Apple silicon)"),
     ("-arm64-android", "Android (arm64)"),
 ];
