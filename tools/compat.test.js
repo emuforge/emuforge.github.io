@@ -54,3 +54,90 @@ test('addresses from the data never leave the site, and ids are plain', () => {
   assert.equal(c.plain('monaco-gp'), 'monaco-gp');
   for (const bad of ['../x', 'a/b', '', '<x>']) assert.equal(c.plain(bad), null, bad);
 });
+
+test('compatibility list and problems render real elements without stringified arrays or nulls', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const script = fs.readFileSync(path.join(__dirname, '..', 'assets', 'compat.js'), 'utf8');
+
+  class FakeElement {
+    constructor(tag) {
+      this.tag = tag.toLowerCase();
+      this.attrs = {};
+      this.dataset = {};
+      this.children = [];
+      this.value = '';
+    }
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+      if (k.startsWith('data-')) this.dataset[k.slice(5)] = String(v);
+    }
+    append(...nodes) {
+      for (const n of nodes) this.children.push(n instanceof FakeElement ? n : String(n));
+    }
+    replaceChildren(...nodes) {
+      this.children = [];
+      this.append(...nodes);
+    }
+    addEventListener() {}
+    querySelector(sel) {
+      for (const ch of this.children) {
+        if (ch instanceof FakeElement) {
+          if (ch.tag === sel) return ch;
+          const found = ch.querySelector(sel);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    toString() { return '[object HTMLElement]'; }
+    allText() {
+      return this.children.map((ch) => (ch instanceof FakeElement ? ch.allText() : ch)).join('');
+    }
+  }
+
+  const words = {
+    states: [
+      ['in-game', 'In-game', 'Reached gameplay.'],
+      ['responds', 'Responds', 'Reacted to input.'],
+    ],
+    ended: {crashed: 'The emulator crashed'},
+    problems: {},
+    by: {},
+    licenses: {},
+  };
+
+  const runView = async (view, payload) => {
+    const box = new FakeElement('div');
+    box.dataset = {view, emulator: 'ngpemu', console: 'NGP', source: 'emuforge/ngpemu'};
+    const wordsEl = {textContent: JSON.stringify(words)};
+    const ctx = {
+      document: {
+        title: '',
+        createElement: (tag) => new FakeElement(tag),
+        getElementById: (id) => (id === 'compat' ? box : id === 'compat-words' ? wordsEl : null),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      },
+      location: {search: '', pathname: '/emulators/ngpemu/compatibility/'},
+      history: {replaceState() {}},
+      URLSearchParams,
+      fetch: async () => ({ok: true, json: async () => payload}),
+    };
+    vm.runInNewContext(script, ctx);
+    await new Promise((r) => setImmediate(r));
+    return box;
+  };
+
+  const listBox = await runView('list', [{id: 'sonic', name: 'Sonic', stage: 'in-game', outcome: 'running'}]);
+  const dl = listBox.children.find((ch) => ch instanceof FakeElement && ch.tag === 'dl');
+  assert.ok(dl, 'renders a <dl> legend');
+  assert.deepEqual(dl.children.map((ch) => ch.tag), ['dt', 'dd', 'dt', 'dd']);
+  assert.ok(!listBox.allText().includes('[object HTMLElement]'));
+  assert.ok(!listBox.allText().includes('null'));
+
+  const probBox = await runView('problems', [{id: 'dead', name: 'Dead', stage: 'nothing', outcome: 'running'}]);
+  assert.ok(!probBox.allText().includes('null'), 'problems view omits null when reason is empty');
+  assert.ok(probBox.children.some((ch) => ch instanceof FakeElement && ch.tag === 'ul'));
+});

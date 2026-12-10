@@ -97,15 +97,17 @@
   const stateOf = (t) => STATES.find(([c]) => c === state(t)) || STATES[STATES.length - 1];
   const get = (path) => fetch(API + path, {cache: 'no-cache'}).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))));
 
-  // An element with attributes and children; a string child is text.
+  // An element with attributes and children; nested arrays are flattened and null/false omitted.
+  const flat = (kids) => kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false);
   const el = (tag, attrs = {}, ...kids) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v);
-    for (const kid of kids.flat()) if (kid !== null && kid !== undefined) e.append(kid);
+    for (const kid of flat(kids)) e.append(kid);
     return e;
   };
+  const put = (box, ...kids) => box.replaceChildren(...flat(kids));
   const tag = (t) => { const [c, name] = stateOf(t); return el('span', {class: `s ${c}`}, name); };
-  const failed = (box, what) => box.replaceChildren(el('p', {}, `The hub could not be read, so ${what} cannot be shown now. Try again in a minute, or read `,
+  const failed = (box, what) => put(box, el('p', {}, `The hub could not be read, so ${what} cannot be shown now. Try again in a minute, or read `,
     el('a', {href: '/hub/'}, 'the API'), ' directly.'));
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -126,7 +128,7 @@
       if (!s || !s.updated || !s.commit) { box.replaceChildren(el('p', {}, 'No results yet.')); continue; }
       const base = `/emulators/${s.emulator.id}/compatibility/`;
       const commit = plain(s.commit);
-      box.replaceChildren(
+      put(box,
         el('div', {class: 'facts'}, ...[[s.titles, 'games listed'], [s.tested, 'tested'], [s.lasted, 'showed a picture and kept running'], [s.broke, 'may have broken']]
           .map(([n, what]) => el('div', {}, el('b', {}, String(n)), what))),
         el('p', {class: 'dim'}, `Last results: ${s.updated}, build `,
@@ -157,8 +159,8 @@
       return s;
     });
     const ul = el('ul', {class: 'list', id: 'list'});
-    box.replaceChildren(el('h1', {}, 'Does your game run?'), el('div', {id: 'find'}, q, el('div', {class: 'bar'}, buttons), publisher, count), ul,
-      el('h2', {}, 'What the states mean'), el('dl', {}, STATES.map(([c, name, about]) => [el('dt', {}, el('span', {class: `s ${c}`}, name)), el('dd', {}, about)])));
+    put(box, el('h1', {}, 'Does your game run?'), el('div', {id: 'find'}, q, el('div', {class: 'bar'}, buttons), publisher, count), ul,
+      el('h2', {}, 'What the states mean'), el('dl', {}, STATES.flatMap(([c, name, about]) => [el('dt', {}, el('span', {class: `s ${c}`}, name)), el('dd', {}, about)])));
     const at = new URLSearchParams(location.search);
     let status = at.get('status') || '';
     q.value = at.get('q') || '';
@@ -226,7 +228,7 @@
       el('p', {}, el('a', {href: `${issues}?q=${encodeURIComponent(`is:issue ${t.id}`)}`}, 'Known issues'), ' or ',
         el('a', {href: `${issues}/new?title=${encodeURIComponent(`${t.name} (${t.id})`)}`}, 'report a problem'), '.'),
       el('p', {class: 'dim'}, 'From ', el('a', {href: `${API}${box.dataset.emulator}/titles/${encodeURIComponent(t.id)}.json`}, 'the hub'), ', as it is now.'));
-    box.replaceChildren(...parts);
+    put(box, parts);
   };
 
   // What stops an emulator's games.
@@ -238,7 +240,7 @@
       parts.push(el('h2', {}, `${g.name}: ${plural(g.titles.length, 'game', 'games')}`), g.reason ? el('p', {}, el('code', {}, g.reason)) : null,
         el('ul', {class: 'titles'}, g.titles.map((t) => el('li', {}, el('a', {href: `../?game=${encodeURIComponent(t.id)}`}, t.name)))));
     }
-    box.replaceChildren(...parts);
+    put(box, parts);
   };
 
   if (document.querySelector('[data-tested], [data-facts]')) {
