@@ -37,11 +37,14 @@ test('a search finds names, initials, numbers as words and one slip', () => {
     {id: 'kotor', name: 'Star Wars: Knights of the Old Republic'},
     {id: 'ff2', name: 'Final Fantasy II', aliases: ['Final Fantasy 2']},
     {id: 'monaco-gp', name: 'Monaco GP'},
+    {id: 'pinball-constructor', name: 'Powershot Pinball Constructor'},
   ].map((t, n) => c.searchable(t, n, 'in-game'));
   const best = (typed) => titles.map((t) => [c.score(t, c.words(typed)), t.id]).filter(([s]) => s >= 15).sort((a, b) => b[0] - a[0]).map(([, id]) => id);
   assert.deepEqual(best('swkotor').slice(0, 1), ['kotor']);
   assert.deepEqual(best('final fantasy 2'), ['ff2']);
   assert.deepEqual(best('monaco'), ['monaco-gp']);
+  assert.deepEqual(best('constructor'), ['pinball-constructor']);
+  assert.deepEqual(c.words('constructor toString valueOf'), ['constructor', 'tostring', 'valueof']);
   assert.ok(c.score(titles[2], c.words('monacco')) > 0, 'one slip still matches');
   assert.equal(c.score(titles[2], c.words('zaxxon')), 0);
 });

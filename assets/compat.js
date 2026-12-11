@@ -15,7 +15,7 @@
 
   // --- What does not need a page (tools/compat.test.js runs these) ---
 
-  const ROMAN = {ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', xxi: '21'};
+  const ROMAN = Object.assign(Object.create(null), {ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', xxi: '21'});
   // Words are compared without case, accents or punctuation; II and 2 are the same.
   const words = (s) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/&/g, ' and ').replace(/['’.]/g, '').split(/[^a-z0-9]+/).filter(Boolean).map((w) => ROMAN[w] || w);
