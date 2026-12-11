@@ -658,13 +658,15 @@ fn overview(e: &Summary, brand: &Brand, frontend: &FrontendBuilds) -> String {
     let words = brand.docs.as_ref().and_then(Docs::overview);
     let title = words.map_or("", |page| &page.title);
     let mut main = String::new();
+    let article = words.map_or("", |page| &page.html);
+    let article =
+        if article.is_empty() { String::new() } else { format!("<article>{article}</article>") };
     let _ = write!(
         main,
-        "<h1>{}</h1><p class=\"lead\">{}</p>{}<div class=\"intro\"><article>{}</article>{}</div><h2>Compatibility</h2>",
+        "<div class=\"intro\"><div><h1>{}</h1><p class=\"lead\">{}</p>{}{article}</div>{}</div><h2>Compatibility</h2>",
         esc(if title.is_empty() { &s.emulator.system_name } else { title }),
         esc(&s.emulator.about),
         downloads(&s.emulator.id, &s.emulator.source, &brand.builds, frontend),
-        words.map_or("", |page| &page.html),
         start(e),
     );
     // How its games do is filled in from the hub
