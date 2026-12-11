@@ -131,8 +131,10 @@ fn path_segment(text: &str) -> String {
 
 fn is_hidden_asset(file: &str) -> bool {
     file == "SHA256SUMS"
+        || file == "ci-report.json"
         || file.ends_with(".sha256")
         || file.ends_with(".sig")
+        || file.ends_with(".idsig")
         || file.ends_with(".asc")
         || file.ends_with("-linux-lab.tar.gz")
 }
@@ -264,6 +266,8 @@ mod tests {
             "date": "2026-12-10",
             "files": [
                 "SHA256SUMS",
+                "ci-report.json",
+                "nesemu-abc1234-arm64-android.apk.idsig",
                 "nesemu-abc1234-x86_64-linux-lab.tar.gz",
                 "nesemu-abc1234-x86_64-linux-glibc.tar.gz",
                 "nesemu-abc1234-x86_64-linux-glibc.AppImage",
