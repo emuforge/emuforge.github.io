@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo test --locked
-      - run: node --test tools/compat.test.js
+      - run: node --test tools/compat.test.js tools/downloads.test.js
       # Only the list of emulators: what their games do is read from the hub in the browser
       - name: Fetch the hub's emulators
         run: curl -fsSL --proto '=https' --retry 3 -o emulators.json "https://$GITHUB_REPOSITORY_OWNER.github.io/hub/api/v1/emulators.json"

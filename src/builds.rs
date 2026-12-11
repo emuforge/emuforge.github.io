@@ -1,32 +1,83 @@
-//! The builds of an emulator that can be downloaded (`tools/builds.sh`).
+//! The builds of an emulator (and the emuforge frontend) that can be downloaded (`tools/builds.sh`).
 
 use serde_json::Value;
 
-/// How a file's name says which platform it is for, and what that is called.
-const PLATFORMS: [(&str, &str); 6] = [
-    ("-x86_64-linux-", "Linux (x86-64)"),
-    ("-x86_64-windows", "Windows (x86-64)"),
-    ("-arm64-windows", "Windows (arm64)"),
-    ("-universal-macos", "macOS"),
-    ("-arm64-macos", "macOS (Apple silicon)"),
-    ("-arm64-android", "Android (arm64)"),
-];
+/// Which group a downloadable release file belongs to in the picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DownloadKind {
+    Standalone,
+    Frontend,
+    RetroArch,
+    Wasm,
+    Other,
+}
+
+impl DownloadKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standalone => "standalone",
+            Self::Frontend => "frontend",
+            Self::RetroArch => "retroarch",
+            Self::Wasm => "wasm",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// One downloadable file in a release's picker. All fields are plain text, not HTML.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Download {
+    pub file: String,
+    pub url: String,
+    pub kind: DownloadKind,
+    /// Platform key matched by browser detection in `assets/downloads.js`.
+    pub platform: &'static str,
+    /// RetroArch OS key (`linux`, `windows`, `macos`, `android`) for libretro core downloads.
+    pub ra_os: Option<&'static str>,
+    pub label: String,
+    rank: u8,
+}
 
 /// A release. All of it is text, and not HTML.
+#[derive(Clone, Debug, Default)]
 pub struct Build {
     pub tag: String,
     /// When its commit was made.
     pub date: String,
-    files: Vec<String>,
+    pub files: Vec<String>,
+    /// For the emuforge frontend, the emulator IDs bundled into this build.
+    pub cores: Vec<String>,
 }
 
-/// An emulator's newest builds.
-#[derive(Default)]
+/// An emulator's (or the frontend's) newest builds.
+#[derive(Clone, Debug, Default)]
 pub struct Builds {
     /// The pre-release of the newest commit that has one.
     pub nightly: Option<Build>,
     /// The newest version.
     pub stable: Option<Build>,
+}
+
+/// The emuforge frontend's builds, read from `_frontend` in `builds.json`.
+#[derive(Clone, Debug, Default)]
+pub struct FrontendBuilds {
+    pub source: String,
+    pub builds: Builds,
+}
+
+impl FrontendBuilds {
+    pub fn of(all: &Value) -> Self {
+        let node = &all["_frontend"];
+        let source = node["source"].as_str().unwrap_or("emuforge/frontend").to_owned();
+        Self { source, builds: Builds::of(node) }
+    }
+
+    /// The frontend build for `stable` (or `nightly`) if it bundles `emulator_id`.
+    pub fn for_emulator(&self, emulator_id: &str, stable: bool) -> Option<&Build> {
+        let build =
+            if stable { self.builds.stable.as_ref()? } else { self.builds.nightly.as_ref()? };
+        build.cores.iter().any(|c| c == emulator_id).then_some(build)
+    }
 }
 
 impl Builds {
@@ -39,24 +90,252 @@ impl Build {
     fn of(build: &Value) -> Option<Self> {
         let text = |name: &str| build[name].as_str().map(str::to_owned);
         let files = build["files"].as_array()?;
+        let cores = build["cores"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
         Some(Self {
             tag: text("tag")?,
             date: text("date")?,
             files: files.iter().filter_map(|f| f.as_str().map(str::to_owned)).collect(),
+            cores,
         })
     }
 
-    /// The platforms that its files are for, as the end of a sentence.
-    pub fn platforms(&self) -> String {
-        let names: Vec<_> = PLATFORMS
-            .into_iter()
-            .filter(|(part, _)| self.files.iter().any(|f| f.contains(part)))
-            .map(|(_, name)| name)
+    /// Downloadable player files in this release, classified and sorted for the dropdown.
+    /// Excludes checksums (`SHA256SUMS`) and testing lab archives (`*-linux-lab.tar.gz`).
+    pub fn downloads(&self, source: &str, is_frontend: bool) -> Vec<Download> {
+        let mut out: Vec<Download> = self
+            .files
+            .iter()
+            .filter_map(|file| classify(file, source, &self.tag, is_frontend))
             .collect();
-        match names.split_last() {
-            None => String::new(),
-            Some((last, [])) => format!(", for {last}"),
-            Some((last, rest)) => format!(", for {} and {last}", rest.join(", ")),
+        out.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.file.cmp(&b.file)));
+        out
+    }
+}
+
+/// Percent-encodes a single URL path segment for GitHub release download links.
+fn path_segment(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
         }
+    }
+    out
+}
+
+fn is_hidden_asset(file: &str) -> bool {
+    file == "SHA256SUMS"
+        || file.ends_with(".sha256")
+        || file.ends_with(".sig")
+        || file.ends_with(".asc")
+        || file.ends_with("-linux-lab.tar.gz")
+}
+
+fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Download> {
+    if is_hidden_asset(file) {
+        return None;
+    }
+    let url = format!(
+        "https://github.com/{source}/releases/download/{}/{}",
+        path_segment(tag),
+        path_segment(file)
+    );
+    let base_kind = if is_frontend { DownloadKind::Frontend } else { DownloadKind::Standalone };
+
+    // RetroArch / libretro core zips.
+    if file.ends_with("-libretro.zip") {
+        let (platform, ra_os, label, rank) = if file.contains("-x86_64-windows-") {
+            ("windows-x86_64", "windows", "Windows (x86-64, RetroArch core zip)", 10)
+        } else if file.contains("-arm64-windows-") {
+            ("windows-arm64", "windows", "Windows (ARM64, RetroArch core zip)", 11)
+        } else if file.contains("-universal-macos-") {
+            ("macos-universal", "macos", "macOS (Universal, RetroArch core zip)", 20)
+        } else if file.contains("-arm64-macos-") {
+            ("macos-arm64", "macos", "macOS (Apple silicon, RetroArch core zip)", 21)
+        } else if file.contains("-x86_64-macos-") {
+            ("macos-x86_64", "macos", "macOS (Intel, RetroArch core zip)", 22)
+        } else if file.contains("-x86_64-linux-") {
+            ("linux-x86_64", "linux", "Linux (x86-64, RetroArch core zip)", 30)
+        } else if file.contains("-arm64-linux-") || file.contains("-aarch64-linux-") {
+            ("linux-arm64", "linux", "Linux (ARM64, RetroArch core zip)", 31)
+        } else if file.contains("-arm64-android-") {
+            ("android-arm64", "android", "Android (ARM64, RetroArch core zip)", 40)
+        } else {
+            return Some(Download {
+                file: file.to_owned(),
+                url,
+                kind: DownloadKind::RetroArch,
+                platform: "other",
+                ra_os: None,
+                label: format!("{file} (RetroArch core)"),
+                rank: 90,
+            });
+        };
+        return Some(Download {
+            file: file.to_owned(),
+            url,
+            kind: DownloadKind::RetroArch,
+            platform,
+            ra_os: Some(ra_os),
+            label: label.to_owned(),
+            rank,
+        });
+    }
+
+    // WebAssembly core zip.
+    if file.ends_with("-wasm32.zip") {
+        return Some(Download {
+            file: file.to_owned(),
+            url,
+            kind: DownloadKind::Wasm,
+            platform: "wasm",
+            ra_os: None,
+            label: "WebAssembly (wasm32, zip)".to_owned(),
+            rank: 80,
+        });
+    }
+
+    // Standalone emulator or emuforge frontend builds.
+    let classified = if file.contains("-x86_64-windows") {
+        Some(("windows-x86_64", "Windows (x86-64, zip)", 10))
+    } else if file.contains("-arm64-windows") {
+        Some(("windows-arm64", "Windows (ARM64, zip)", 11))
+    } else if file.contains("-universal-macos") {
+        Some(("macos-universal", "macOS (Universal, zip)", 20))
+    } else if file.contains("-arm64-macos") {
+        Some(("macos-arm64", "macOS (Apple silicon, zip)", 21))
+    } else if file.contains("-x86_64-macos") {
+        Some(("macos-x86_64", "macOS (Intel, zip)", 22))
+    } else if file.contains("-x86_64-linux-") && file.ends_with(".AppImage") {
+        Some(("linux-x86_64", "Linux (x86-64, AppImage)", 30))
+    } else if file.contains("-x86_64-linux-") && file.ends_with(".tar.gz") {
+        Some(("linux-x86_64", "Linux (x86-64, tar.gz)", 31))
+    } else if (file.contains("-arm64-linux-") || file.contains("-aarch64-linux-"))
+        && file.ends_with(".AppImage")
+    {
+        Some(("linux-arm64", "Linux (ARM64, AppImage)", 32))
+    } else if (file.contains("-arm64-linux-") || file.contains("-aarch64-linux-"))
+        && file.ends_with(".tar.gz")
+    {
+        Some(("linux-arm64", "Linux (ARM64, tar.gz)", 33))
+    } else if file.contains("-arm64-android") && file.ends_with(".apk") {
+        Some(("android-arm64", "Android (ARM64, APK)", 40))
+    } else {
+        None
+    };
+
+    if let Some((platform, label, rank)) = classified {
+        Some(Download {
+            file: file.to_owned(),
+            url,
+            kind: base_kind,
+            platform,
+            ra_os: None,
+            label: label.to_owned(),
+            rank,
+        })
+    } else {
+        Some(Download {
+            file: file.to_owned(),
+            url,
+            kind: if is_frontend { DownloadKind::Frontend } else { DownloadKind::Other },
+            platform: "other",
+            ra_os: None,
+            label: file.to_owned(),
+            rank: 95,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_and_filters_release_files() {
+        let build = Build::of(&serde_json::json!({
+            "tag": "abc1234",
+            "date": "2026-12-10",
+            "files": [
+                "SHA256SUMS",
+                "nesemu-abc1234-x86_64-linux-lab.tar.gz",
+                "nesemu-abc1234-x86_64-linux-glibc.tar.gz",
+                "nesemu-abc1234-x86_64-linux-glibc.AppImage",
+                "nesemu-abc1234-x86_64-windows.zip",
+                "nesemu-abc1234-universal-macos.zip",
+                "nesemu-abc1234-arm64-android.apk",
+                "nesemu-abc1234-x86_64-linux-libretro.zip",
+                "nesemu-abc1234-x86_64-windows-libretro.zip",
+                "nesemu-abc1234-universal-macos-libretro.zip",
+                "nesemu-abc1234-arm64-android-libretro.zip",
+                "nesemu-abc1234-wasm32.zip"
+            ]
+        }))
+        .unwrap();
+
+        let items = build.downloads("emuforge/nesemu", false);
+        assert!(!items.iter().any(|d| d.file == "SHA256SUMS"));
+        assert!(!items.iter().any(|d| d.file.contains("-linux-lab")));
+        assert_eq!(items.len(), 10);
+
+        let standalone: Vec<_> =
+            items.iter().filter(|d| d.kind == DownloadKind::Standalone).collect();
+        assert_eq!(
+            standalone.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
+            vec![
+                "Windows (x86-64, zip)",
+                "macOS (Universal, zip)",
+                "Linux (x86-64, AppImage)",
+                "Linux (x86-64, tar.gz)",
+                "Android (ARM64, APK)",
+            ]
+        );
+
+        let ra: Vec<_> = items.iter().filter(|d| d.kind == DownloadKind::RetroArch).collect();
+        assert_eq!(ra.len(), 4);
+        assert_eq!(ra[0].ra_os, Some("windows"));
+        assert_eq!(ra[1].ra_os, Some("macos"));
+        assert_eq!(ra[2].ra_os, Some("linux"));
+        assert_eq!(ra[3].ra_os, Some("android"));
+
+        let wasm: Vec<_> = items.iter().filter(|d| d.kind == DownloadKind::Wasm).collect();
+        assert_eq!(wasm.len(), 1);
+        assert_eq!(
+            wasm[0].url,
+            "https://github.com/emuforge/nesemu/releases/download/abc1234/nesemu-abc1234-wasm32.zip"
+        );
+    }
+
+    #[test]
+    fn frontend_builds_only_match_bundled_cores() {
+        let json = serde_json::json!({
+            "_frontend": {
+                "source": "emuforge/frontend",
+                "nightly": {
+                    "tag": "4c865c9",
+                    "date": "2026-12-08",
+                    "files": [
+                        "emuforge-4c865c9-x86_64-linux-glibc.AppImage",
+                        "emuforge-4c865c9-arm64-android.apk",
+                        "SHA256SUMS"
+                    ],
+                    "cores": ["nesemu", "snesemu"]
+                },
+                "stable": null
+            }
+        });
+        let fb = FrontendBuilds::of(&json);
+        let nes = fb.for_emulator("nesemu", false).unwrap();
+        let items = nes.downloads(&fb.source, true);
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|d| d.kind == DownloadKind::Frontend));
+        assert!(fb.for_emulator("gbaemu", false).is_none());
+        assert!(fb.for_emulator("nesemu", true).is_none());
     }
 }

@@ -179,7 +179,8 @@ mod tests {
         made.write("emu", &dir, &dir.join("out")).unwrap();
         let brand = Brand { docs: Some(made), ..Brand::default() };
         let pages = brand.docs.as_ref().unwrap().pages(&e, &brand);
-        let first = crate::overview(&e, &brand);
+        let fe = crate::builds::FrontendBuilds::default();
+        let first = crate::overview(&e, &brand, &fe);
         let out = dir.join("out/emulators/emu/docs");
         let index = fs::read_to_string(out.join("search.json")).unwrap();
         let picture = out.join("a.png").is_file();
@@ -194,7 +195,7 @@ mod tests {
         for (_, html) in &pages {
             assert_eq!(
                 crate::tests::header(html),
-                crate::tests::header(&crate::overview(&e, &brand))
+                crate::tests::header(&crate::overview(&e, &brand, &fe))
             );
             assert!(html.contains("<a href=\"/emulators/emu/docs/\" aria-current="));
             assert!(html.contains("<h2>A &amp; B</h2>"));

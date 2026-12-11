@@ -43,11 +43,15 @@ site like a repository.
   said in the build, and the site is still made. When `docs` cannot be fetched,
   the build fails and the published site stays.
 - **An emulator's first page has its own words,** from `docs/overview.md` in its
-  repository. What is the same for all is here: the buttons, how to start with
-  the harness, and what emuforge is for. [`tools/builds.sh`](tools/builds.sh) asks GitHub
-  for the builds. **Nightly** is the pre-release of the newest commit that has one, and
-  **Stable** is the newest version, or grey when there is none. When GitHub cannot
-  be asked, the build fails and the published site stays.
+  repository. What is the same for all is here: the Stable and Nightly download boxes,
+  how to start with the harness, and what emuforge is for. [`tools/builds.sh`](tools/builds.sh)
+  asks GitHub for each emulator's builds and the emuforge frontend's builds (with its bundled
+  `cores` list). **Stable** sits on top (muted when there is none yet), and **Nightly** sits
+  below with a grouped dropdown of standalone, frontend (when bundled), RetroArch core and
+  WebAssembly downloads. [`assets/downloads.js`](assets/downloads.js) auto-selects the build
+  for the visitor's platform and shows a per-platform RetroArch install guide when a RetroArch
+  core is chosen (`node --test tools/downloads.test.js`). When GitHub cannot be asked, the
+  build fails and the published site stays.
 - **The site finds new builds and documentation by itself,** on a timer, and no
   repository has to tell it. It is set for every 15 minutes, because GitHub leaves out most
   runs of a timer. `publish.yml` can also be run by hand.

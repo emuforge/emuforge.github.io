@@ -24,7 +24,7 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use builds::{Build, Builds};
+use builds::{Build, Builds, Download, DownloadKind, FrontendBuilds};
 use docs::Docs;
 use forge_lab::api::Summary;
 use forge_lab::data::{License, Problem};
@@ -126,6 +126,7 @@ fn build(
     docs: &Path,
     out: &Path,
 ) -> Result<usize, String> {
+    let frontend = FrontendBuilds::of(builds);
     let brands: Vec<(&Summary, Brand)> =
         all.iter().map(|e| (e, Brand::of(e, builds, logos, docs, out))).collect();
     let mut pages = vec![(String::new(), home(&brands)), ("play/".to_owned(), play_all(all))];
@@ -140,7 +141,7 @@ fn build(
             pages.extend(made.pages(e, brand));
         }
         let base = format!("emulators/{id}/");
-        pages.push((base.clone(), overview(e, brand)));
+        pages.push((base.clone(), overview(e, brand, &frontend)));
         pages.push((format!("{base}compatibility/"), list(e, brand)));
         pages.push((format!("{base}compatibility/problems/"), problems(e, brand)));
         pages.push((format!("{base}play/"), play_one(e, brand)));
@@ -196,6 +197,8 @@ enum Script {
     None,
     /// Fills in what games do from the hub's API (`assets/compat.js`), with the site's words for it.
     Compat,
+    /// An emulator's overview page: compatibility facts (`assets/compat.js`) and the download picker (`assets/downloads.js`).
+    Overview,
     /// Searches the documentation, in a file that it fetches.
     Docs,
 }
@@ -230,6 +233,13 @@ impl Shell<'_> {
             Script::Compat => (
                 format!(
                     "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n",
+                    compat_words()
+                ),
+                " connect-src 'self';",
+            ),
+            Script::Overview => (
+                format!(
+                    "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n<script src=\"/assets/downloads.js\" defer></script>\n",
                     compat_words()
                 ),
                 " connect-src 'self';",
@@ -436,36 +446,154 @@ fn card(e: &Summary, brand: &Brand) -> String {
     )
 }
 
-/// The buttons for an emulator's builds. One that there is no build for is
-/// grey, and cannot be used.
-fn downloads(source: &str, builds: &Builds) -> String {
-    // The build to take, when there is one, stands out.
-    let best = builds.stable.as_ref().or(builds.nightly.as_ref());
-    let mut html = "<div class=\"go\">".to_owned();
-    let mut about = String::new();
-    for (name, build, what) in [
-        ("Nightly", &builds.nightly, "the newest build that passed its checks"),
-        ("Stable", &builds.stable, "the newest version"),
-    ] {
-        let Some(build) = build else {
-            let _ = write!(html, "<span aria-disabled=\"true\">{name}</span>");
-            let _ = write!(about, "<p class=\"dim\">{name}: there is none yet.</p>");
-            continue;
-        };
-        let main =
-            if best.is_some_and(|b| std::ptr::eq(b, build)) { " class=\"main\"" } else { "" };
-        let to = format!("https://github.com/{}/releases/tag/{}", esc(source), query(&build.tag));
-        let Build { tag, date, .. } = build;
-        let _ = write!(html, "<a{main} href=\"{to}\">{name}</a>");
+/// Renders an `<optgroup>` of downloadable files when non-empty.
+fn optgroup(label: &str, items: &[&Download], extra_tag: Option<&str>) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+    let mut html = format!("<optgroup label=\"{}\">", esc(label));
+    for item in items {
+        let ra = item.ra_os.map_or_else(String::new, |os| format!(" data-ra-os=\"{}\"", esc(os)));
+        let tag = extra_tag.map_or_else(String::new, |t| format!(" data-tag=\"{}\"", esc(t)));
         let _ = write!(
-            about,
-            "<p class=\"dim\">{name}: <code>{}</code>, {what}, from {}{}.</p>",
-            esc(tag),
-            esc(date),
-            build.platforms(),
+            html,
+            "<option value=\"{}\" data-kind=\"{}\" data-platform=\"{}\" data-file=\"{}\"{ra}{tag}>{}</option>",
+            esc(&item.url),
+            item.kind.as_str(),
+            esc(item.platform),
+            esc(&item.file),
+            esc(&item.label),
         );
     }
-    html + "</div>" + &about
+    html.push_str("</optgroup>");
+    html
+}
+
+/// One download box (Stable or Nightly) for an emulator's landing page.
+#[allow(clippy::too_many_arguments)]
+fn download_box(
+    id: &str,
+    source: &str,
+    channel: &str,
+    name: &str,
+    what: &str,
+    build: Option<&Build>,
+    frontend: Option<(&str, &Build)>,
+    primary: bool,
+    empty_hint: &str,
+) -> String {
+    let Some(build) = build else {
+        return format!(
+            "<div class=\"box dl dl-empty\" data-channel=\"{channel}\">\
+             <div class=\"dl-head\"><h2>{name}</h2><span class=\"dl-meta\">None yet</span></div>\
+             <p class=\"dim\">{empty_hint}</p></div>"
+        );
+    };
+
+    let release_url =
+        format!("https://github.com/{}/releases/tag/{}", esc(source), query(&build.tag));
+    let emu_items = build.downloads(source, false);
+    let fe_items: Vec<Download> = frontend
+        .map(|(fe_source, fe_build)| fe_build.downloads(fe_source, true))
+        .unwrap_or_default();
+
+    let standalone: Vec<&Download> =
+        emu_items.iter().filter(|d| d.kind == DownloadKind::Standalone).collect();
+    let fe_refs: Vec<&Download> = fe_items.iter().collect();
+    let retroarch: Vec<&Download> =
+        emu_items.iter().filter(|d| d.kind == DownloadKind::RetroArch).collect();
+    let wasm: Vec<&Download> = emu_items.iter().filter(|d| d.kind == DownloadKind::Wasm).collect();
+    let other: Vec<&Download> =
+        emu_items.iter().filter(|d| d.kind == DownloadKind::Other).collect();
+
+    let mut groups = String::new();
+    groups.push_str(&optgroup(&format!("Standalone ({id})"), &standalone, None));
+    if let Some((_, fb)) = frontend {
+        groups.push_str(&optgroup(
+            &format!("emuforge frontend (all-in-one, {})", fb.tag),
+            &fe_refs,
+            Some(&fb.tag),
+        ));
+    }
+    groups.push_str(&optgroup("RetroArch (libretro core)", &retroarch, None));
+    groups.push_str(&optgroup("WebAssembly", &wasm, None));
+    groups.push_str(&optgroup("Other files", &other, None));
+
+    let box_class = if primary { "box dl dl-primary" } else { "box dl" };
+    let btn_class = if primary { "dl-btn main" } else { "dl-btn" };
+    let select_id = format!("dl-{channel}");
+    let fe_link = frontend.map_or_else(String::new, |(fe_source, fb)| {
+        let fe_url =
+            format!("https://github.com/{}/releases/tag/{}", esc(fe_source), query(&fb.tag));
+        format!(" · <a href=\"{fe_url}\">Frontend release (<code>{}</code>)</a>", esc(&fb.tag))
+    });
+
+    if groups.is_empty() {
+        return format!(
+            "<div class=\"{box_class}\" data-channel=\"{channel}\">\
+             <div class=\"dl-head\"><h2>{name}</h2><span class=\"dl-meta\"><code>{}</code> · {}</span></div>\
+             <p class=\"dim\">{what}.</p>\
+             <div class=\"dl-row\"><a class=\"{btn_class}\" href=\"{release_url}\">Download on GitHub</a></div></div>",
+            esc(&build.tag),
+            esc(&build.date),
+        );
+    }
+
+    format!(
+        "<div class=\"{box_class}\" data-dl-box data-emulator=\"{}\" data-channel=\"{channel}\" data-release-url=\"{release_url}\">\
+         <div class=\"dl-head\"><h2>{name}</h2><span class=\"dl-meta\"><code>{}</code> · {}</span></div>\
+         <p class=\"dim\">{what}.</p>\
+         <div class=\"dl-row\">\
+         <label class=\"sr-only\" for=\"{select_id}\">Choose a download for {} ({name})</label>\
+         <select id=\"{select_id}\" class=\"dl-select\" data-dl-select>{groups}</select>\
+         <a class=\"{btn_class}\" data-dl-btn href=\"{release_url}\">Download</a>\
+         </div>\
+         <p class=\"dl-foot dim\"><span data-dl-note></span><a href=\"{release_url}\">All files and SHA256SUMS on GitHub</a>{fe_link}</p>\
+         <noscript><p class=\"dim\">Without JavaScript, Download opens all files on GitHub.</p></noscript>\
+         <div class=\"dl-ra\" data-dl-ra hidden></div>\
+         </div>",
+        esc(id),
+        esc(&build.tag),
+        esc(&build.date),
+        esc(id),
+    )
+}
+
+/// The download boxes for an emulator's builds: Stable on top, Nightly below.
+fn downloads(id: &str, source: &str, builds: &Builds, frontend: &FrontendBuilds) -> String {
+    let stable_primary = builds.stable.is_some();
+    let nightly_primary = !stable_primary && builds.nightly.is_some();
+    let stable_empty = if builds.nightly.is_some() {
+        format!("No stable release yet. Use the Nightly build below to try {}.", esc(id))
+    } else {
+        "No stable release yet.".to_owned()
+    };
+    let stable_fe = frontend.for_emulator(id, true).map(|b| (frontend.source.as_str(), b));
+    let nightly_fe = frontend.for_emulator(id, false).map(|b| (frontend.source.as_str(), b));
+
+    let stable = download_box(
+        id,
+        source,
+        "stable",
+        "Stable",
+        "Newest versioned release",
+        builds.stable.as_ref(),
+        stable_fe,
+        stable_primary,
+        &stable_empty,
+    );
+    let nightly = download_box(
+        id,
+        source,
+        "nightly",
+        "Nightly",
+        "Newest development build that passed its checks",
+        builds.nightly.as_ref(),
+        nightly_fe,
+        nightly_primary,
+        "No nightly build yet.",
+    );
+    format!("<section class=\"downloads\" aria-label=\"Downloads\">{stable}{nightly}</section>")
 }
 
 /// How to start working on an emulator with the harness.
@@ -524,7 +652,7 @@ fn vision(id: &str) -> String {
     )
 }
 
-fn overview(e: &Summary, brand: &Brand) -> String {
+fn overview(e: &Summary, brand: &Brand, frontend: &FrontendBuilds) -> String {
     let s = e;
     let id = esc(&s.emulator.id);
     let words = brand.docs.as_ref().and_then(Docs::overview);
@@ -535,7 +663,7 @@ fn overview(e: &Summary, brand: &Brand) -> String {
         "<h1>{}</h1><p class=\"lead\">{}</p>{}<div class=\"intro\"><article>{}</article>{}</div><h2>Compatibility</h2>",
         esc(if title.is_empty() { &s.emulator.system_name } else { title }),
         esc(&s.emulator.about),
-        downloads(&s.emulator.source, &brand.builds),
+        downloads(&s.emulator.id, &s.emulator.source, &brand.builds, frontend),
         words.map_or("", |page| &page.html),
         start(e),
     );
@@ -552,7 +680,7 @@ fn overview(e: &Summary, brand: &Brand) -> String {
         here: &format!("/emulators/{}/", s.emulator.id),
         title: &s.emulator.id,
         about: &s.emulator.about,
-        script: Script::Compat,
+        script: Script::Overview,
     }
     .html(&main)
 }
@@ -686,7 +814,8 @@ pub mod tests {
     }
 
     fn pages(e: &Summary, brand: &Brand) -> [String; 4] {
-        [overview(e, brand), list(e, brand), problems(e, brand), play_one(e, brand)]
+        let fe = FrontendBuilds::default();
+        [overview(e, brand, &fe), list(e, brand), problems(e, brand), play_one(e, brand)]
     }
 
     #[test]
@@ -702,7 +831,8 @@ pub mod tests {
                 "without scripts, where the data is"
             );
         }
-        assert!(overview(&e, &brand).contains("<div data-facts=\"emu\" data-source=\"o/r\">"));
+        let fe = FrontendBuilds::default();
+        assert!(overview(&e, &brand, &fe).contains("<div data-facts=\"emu\" data-source=\"o/r\">"));
         assert!(home(&[(&e, brand)]).contains("<p class=\"games\" data-tested=\"emu\"></p>"));
         let words: serde_json::Value = serde_json::from_str(&compat_words()).unwrap();
         assert_eq!(words["states"].as_array().unwrap().len(), STATES.len());
@@ -722,8 +852,9 @@ pub mod tests {
         assert!(html.contains(
             "<a href=\"/emulators/emu/play/\" aria-current=\"page\">Play and report</a>"
         ));
+        let fe = FrontendBuilds::default();
         assert!(
-            overview(&e, &Brand::default())
+            overview(&e, &Brand::default(), &fe)
                 .contains("<code>/play emu</code> to playtest your Console games on emu")
         );
         assert!(html.contains("<code>/play emu</code></pre>\n<p>Nothing else is needed: your agent asks where your Console games are, the first time"));
@@ -791,34 +922,80 @@ pub mod tests {
     }
 
     #[test]
-    fn a_button_is_for_the_newest_build_and_grey_when_there_is_none() {
+    fn download_boxes_put_stable_on_top_and_nightly_below_with_grouped_options() {
         let mut e = emulator();
         let mut brand = Brand::default();
-        let html = overview(&e, &brand);
-        for name in ["Nightly", "Stable"] {
-            assert!(html.contains(&format!("<span aria-disabled=\"true\">{name}</span>")));
-        }
-        let build = |tag: &str| serde_json::json!({"tag": tag, "date": "2026-12-01", "files": ["emu-x86_64-linux-glibc.AppImage"]});
-        brand.builds = Builds::of(&serde_json::json!({"nightly": build("abc1234")}));
-        let html = overview(&e, &brand);
-        let nightly = "href=\"https://github.com/o/r/releases/tag/abc1234\">Nightly</a>";
-        assert!(html.contains(&format!("<a class=\"main\" {nightly}")));
-        assert!(html.contains("<span aria-disabled=\"true\">Stable</span>"));
-        assert!(html.contains("from 2026-12-01, for Linux (x86-64)."));
+        let fe_empty = FrontendBuilds::default();
+        let html = overview(&e, &brand, &fe_empty);
+        let stable_pos = html.find("<h2>Stable</h2>").unwrap();
+        let nightly_pos = html.find("<h2>Nightly</h2>").unwrap();
+        assert!(stable_pos < nightly_pos, "Stable box comes before Nightly");
+        assert!(html.contains("<script src=\"/assets/downloads.js\" defer></script>"));
+        assert!(html.contains("No stable release yet."));
+        assert!(html.contains("No nightly build yet."));
 
+        let build = |tag: &str| {
+            serde_json::json!({
+                "tag": tag,
+                "date": "2026-12-01",
+                "files": [
+                    "SHA256SUMS",
+                    "emu-abc1234-x86_64-linux-lab.tar.gz",
+                    "emu-abc1234-x86_64-linux-glibc.AppImage",
+                    "emu-abc1234-x86_64-windows.zip",
+                    "emu-abc1234-x86_64-linux-libretro.zip",
+                    "emu-abc1234-wasm32.zip"
+                ]
+            })
+        };
+        let frontend = FrontendBuilds::of(&serde_json::json!({
+            "_frontend": {
+                "source": "emuforge/frontend",
+                "nightly": {
+                    "tag": "4c865c9",
+                    "date": "2026-12-08",
+                    "files": ["emuforge-4c865c9-x86_64-linux-glibc.AppImage", "SHA256SUMS"],
+                    "cores": ["emu"]
+                },
+                "stable": null
+            }
+        }));
+        brand.builds = Builds::of(&serde_json::json!({"nightly": build("abc1234")}));
+        let html = overview(&e, &brand, &frontend);
+        assert!(html.contains("Use the Nightly build below to try emu."));
+        assert!(html.contains(
+            "class=\"box dl dl-primary\" data-dl-box data-emulator=\"emu\" data-channel=\"nightly\""
+        ));
+        assert!(html.contains("<optgroup label=\"Standalone (emu)\">"));
+        assert!(html.contains("<optgroup label=\"emuforge frontend (all-in-one, 4c865c9)\">"));
+        assert!(html.contains("<optgroup label=\"RetroArch (libretro core)\">"));
+        assert!(html.contains("<optgroup label=\"WebAssembly\">"));
+        assert!(html.contains("data-ra-os=\"linux\""));
+        assert!(!html.contains("linux-lab.tar.gz"));
+        assert!(html.contains("All files and SHA256SUMS on GitHub"));
+
+        // An emulator not in frontend/cores does not get the frontend optgroup.
+        let mut other = emulator();
+        other.emulator.id = "otheremu".into();
+        let other_html = overview(&other, &brand, &frontend);
+        assert!(!other_html.contains("emuforge frontend (all-in-one"));
+
+        // When Stable exists, it becomes the primary box and escapes unsafe tag characters.
         brand.builds = Builds::of(
             &serde_json::json!({"nightly": build("abc1234"), "stable": build("\"><script>")}),
         );
-        let html = overview(&e, &brand);
-        assert!(html.contains(&format!("<a {nightly}")) && !html.contains("aria-disabled"));
-        assert!(html.contains("<a class=\"main\" href=\"https://github.com/o/r/releases/tag/%22%3E%3Cscript%3E\">Stable"));
+        let html = overview(&e, &brand, &frontend);
+        assert!(html.contains(
+            "class=\"box dl dl-primary\" data-dl-box data-emulator=\"emu\" data-channel=\"stable\""
+        ));
+        assert!(html.contains("https://github.com/o/r/releases/tag/%22%3E%3Cscript%3E"));
         assert!(!html.contains("<script>"));
 
         // The first page that a reader sees says how to start on this emulator.
         assert!(html.contains("What needs doing on emu?") && html.contains("my Console games"));
         assert!(!html.contains("what stops the most games on emu"));
         e.tested = 1;
-        assert!(overview(&e, &brand).contains("what stops the most games on emu"));
+        assert!(overview(&e, &brand, &frontend).contains("what stops the most games on emu"));
         assert!(html.contains("Part of emuforge"));
         assert!(html.contains(">GitHub</a>") && !html.contains(">Source</a>"));
     }
