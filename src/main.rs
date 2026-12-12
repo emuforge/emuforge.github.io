@@ -455,9 +455,40 @@ const POINTS: &str = r#"<li><b>Games keep running.</b> A change that breaks a ga
 <li><b>Credit comes with the code.</b> We port established emulators where their license allows it, and credit their authors.</li>
 "#;
 
-/// Primary frontend hero download box on the homepage.
+/// One channel row (Stable or Nightly) inside the homepage's frontend download hero.
+fn frontend_hero_channel(
+    source: &str,
+    channel: &str,
+    label: &str,
+    blurb: &str,
+    build: &Build,
+    primary_btn: bool,
+) -> String {
+    let items = build.downloads(source, true);
+    let refs: Vec<&Download> = items.iter().collect();
+    let release_url =
+        format!("https://github.com/{}/releases/tag/{}", esc(source), query(&build.tag));
+    let groups = optgroup(&format!("emuforge ({label})"), &refs, Some(&build.tag));
+    let btn_class = if primary_btn { "dl-btn main" } else { "dl-btn" };
+    let select_id = format!("dl-frontend-{channel}");
+    format!(
+        "<div class=\"dl-channel\" data-dl-box data-emulator=\"emuforge\" data-channel=\"{channel}\" data-release-url=\"{release_url}\">\
+         <div class=\"dl-channel-head\"><h3>{label}</h3><span class=\"dl-meta\"><code>{}</code> · {} · {blurb}</span></div>\
+         <div class=\"dl-row\">\
+         <label class=\"sr-only\" for=\"{select_id}\">Choose a {label} download for emuforge</label>\
+         <select id=\"{select_id}\" class=\"dl-select\" data-dl-select>{groups}</select>\
+         <a class=\"{btn_class}\" data-dl-btn href=\"{release_url}\">Download {label}</a>\
+         </div>\
+         <p class=\"dl-foot dim\"><span data-dl-note></span><a href=\"{release_url}\">All files and SHA256SUMS on GitHub</a></p>\
+         </div>",
+        esc(&build.tag),
+        esc(&build.date),
+    )
+}
+
+/// Primary frontend hero download box on the homepage with both Stable and Nightly dropdowns.
 fn frontend_hero(frontend: &FrontendBuilds) -> String {
-    let Some((channel, build)) = frontend.primary() else {
+    let Some((stable, nightly)) = frontend.channels() else {
         let url = format!("https://github.com/{}/releases", esc(&frontend.source));
         return format!(
             "<section class=\"box dl dl-primary\" id=\"download\">\
@@ -467,26 +498,24 @@ fn frontend_hero(frontend: &FrontendBuilds) -> String {
              </section>"
         );
     };
-    let items = build.downloads(&frontend.source, true);
-    let refs: Vec<&Download> = items.iter().collect();
-    let release_url =
-        format!("https://github.com/{}/releases/tag/{}", esc(&frontend.source), query(&build.tag));
-    let groups = optgroup("emuforge frontend", &refs, Some(&build.tag));
-    let badge = if channel == "stable" { "Stable" } else { "Nightly" };
+    let stable_row =
+        frontend_hero_channel(&frontend.source, "stable", "Stable", "Tagged release", stable, true);
+    let nightly_row = frontend_hero_channel(
+        &frontend.source,
+        "nightly",
+        "Nightly",
+        "Latest development build",
+        nightly,
+        false,
+    );
     format!(
-        "<section class=\"box dl dl-primary\" id=\"download\" data-dl-box data-emulator=\"emuforge\" data-channel=\"{channel}\" data-release-url=\"{release_url}\">\
-         <div class=\"dl-head\"><h2>Download emuforge</h2><span class=\"dl-meta\">{badge} <code>{}</code> · {}</span></div>\
+        "<section class=\"box dl dl-primary\" id=\"download\">\
+         <div class=\"dl-head\"><h2>Download emuforge</h2><span class=\"dl-meta\">All-in-one app</span></div>\
          <p class=\"dim\">One slim app for every emuforge emulator. Point it at your ROM collection and it automatically downloads and updates fast Rust cores for your games.</p>\
-         <div class=\"dl-row\">\
-         <label class=\"sr-only\" for=\"dl-frontend\">Choose a download for emuforge frontend</label>\
-         <select id=\"dl-frontend\" class=\"dl-select\" data-dl-select>{groups}</select>\
-         <a class=\"dl-btn main\" data-dl-btn href=\"{release_url}\">Download</a>\
-         </div>\
-         <p class=\"dl-foot dim\"><span data-dl-note></span><a href=\"{release_url}\">All files and SHA256SUMS on GitHub</a> · Standalone emulators and RetroArch cores are on each emulator's page below.</p>\
+         <div class=\"dl-channels\">{stable_row}{nightly_row}</div>\
+         <p class=\"dl-foot dim\">Standalone emulators and RetroArch cores are on each emulator's page below.</p>\
          <noscript><p class=\"dim\">Without JavaScript, Download opens all files on GitHub.</p></noscript>\
-         </section>",
-        esc(&build.tag),
-        esc(&build.date),
+         </section>"
     )
 }
 
@@ -1229,5 +1258,55 @@ pub mod tests {
         assert!(WasmDemo::of("missing", &dir).is_none());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn homepage_hero_shows_both_stable_and_nightly_dropdowns() {
+        let json = serde_json::json!({
+            "_frontend": {
+                "source": "emuforge/frontend",
+                "stable": {
+                    "tag": "0.0.2",
+                    "date": "2026-12-12",
+                    "files": [
+                        "emuforge-0.0.2-x86_64-linux-glibc.AppImage",
+                        "emuforge-0.0.2-x86_64-windows.zip"
+                    ]
+                },
+                "nightly": {
+                    "tag": "051eb9a",
+                    "date": "2026-12-12",
+                    "files": [
+                        "emuforge-051eb9a-x86_64-linux-glibc.AppImage",
+                        "emuforge-051eb9a-x86_64-windows.zip"
+                    ]
+                }
+            }
+        });
+        let html = home(&[], &FrontendBuilds::of(&json));
+        assert!(html.contains("data-channel=\"stable\""));
+        assert!(html.contains("id=\"dl-frontend-stable\""));
+        assert!(html.contains(">Download Stable</a>"));
+        assert!(html.contains("data-channel=\"nightly\""));
+        assert!(html.contains("id=\"dl-frontend-nightly\""));
+        assert!(html.contains(">Download Nightly</a>"));
+        assert!(html.contains("emuforge-0.0.2-x86_64-linux-glibc.AppImage"));
+        assert!(html.contains("emuforge-051eb9a-x86_64-linux-glibc.AppImage"));
+
+        // Even when only one channel exists, both dropdowns render with working links.
+        let one = serde_json::json!({
+            "_frontend": {
+                "source": "emuforge/frontend",
+                "stable": {
+                    "tag": "0.0.2",
+                    "date": "2026-12-12",
+                    "files": ["emuforge-0.0.2-x86_64-linux-glibc.AppImage"]
+                },
+                "nightly": null
+            }
+        });
+        let html_one = home(&[], &FrontendBuilds::of(&one));
+        assert!(html_one.contains("id=\"dl-frontend-stable\""));
+        assert!(html_one.contains("id=\"dl-frontend-nightly\""));
     }
 }

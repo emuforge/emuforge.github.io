@@ -83,13 +83,13 @@ impl FrontendBuilds {
         if stable { self.builds.stable.as_ref() } else { self.builds.nightly.as_ref() }
     }
 
-    /// The primary frontend build to feature on the homepage (Stable if available, else Nightly).
-    pub fn primary(&self) -> Option<(&'static str, &Build)> {
-        self.builds
-            .stable
-            .as_ref()
-            .map(|b| ("stable", b))
-            .or_else(|| self.builds.nightly.as_ref().map(|b| ("nightly", b)))
+    /// Returns `(stable, nightly)` builds for the homepage's dual download dropdowns.
+    /// If only one channel has been published so far, both dropdowns point to that build so both
+    /// Stable and Nightly download links are always shown.
+    pub fn channels(&self) -> Option<(&Build, &Build)> {
+        let stable = self.builds.stable.as_ref().or(self.builds.nightly.as_ref())?;
+        let nightly = self.builds.nightly.as_ref().or(self.builds.stable.as_ref())?;
+        Some((stable, nightly))
     }
 }
 
@@ -386,6 +386,9 @@ mod tests {
         assert!(items.iter().all(|d| d.kind == DownloadKind::Frontend));
         assert!(fb.for_emulator("gbaemu", false).is_some());
         assert!(fb.for_emulator("nesemu", true).is_none());
-        assert_eq!(fb.primary().map(|(ch, b)| (ch, b.tag.as_str())), Some(("nightly", "4c865c9")));
+        assert_eq!(
+            fb.channels().map(|(s, n)| (s.tag.as_str(), n.tag.as_str())),
+            Some(("4c865c9", "4c865c9"))
+        );
     }
 }
