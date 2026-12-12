@@ -44,13 +44,18 @@ site like a repository.
   the build fails and the published site stays.
 - **An emulator's first page has its own words,** from `docs/overview.md` in its
   repository. What is the same for all is here: the Stable and Nightly download boxes,
+  an in-browser WebAssembly demo when the emulator publishes a `wasm32` build,
   how to start with the harness, and what emuforge is for. [`tools/builds.sh`](tools/builds.sh)
   asks GitHub for each emulator's builds and the emuforge frontend's builds (with its bundled
   `cores` list). **Stable** sits on top (muted when there is none yet), and **Nightly** sits
   below with a grouped dropdown of standalone, frontend (when bundled), RetroArch core and
   WebAssembly downloads. [`assets/downloads.js`](assets/downloads.js) auto-selects the build
   for the visitor's platform and shows a per-platform RetroArch install guide when a RetroArch
-  core is chosen (`node --test tools/downloads.test.js`). When GitHub cannot be asked, the
+  core is chosen (`node --test tools/downloads.test.js`). [`tools/wasm.sh`](tools/wasm.sh)
+  extracts each Wasm-capable emulator's `<id>.wasm` and `<id>.json` into `site/wasm/<id>/` so
+  [`assets/wasm-demo.js`](assets/wasm-demo.js) and [`assets/audio-worklet.js`](assets/audio-worklet.js)
+  can run a visitor's own local file entirely in the browser (`node --test tools/wasm-demo.test.js`),
+  fetching the `.wasm` core only when a file is opened. When GitHub cannot be asked, the
   build fails and the published site stays.
 - **The site finds new builds and documentation by itself,** on a timer, and no
   repository has to tell it. It is set for every 15 minutes, because GitHub leaves out most
@@ -65,6 +70,7 @@ site like a repository.
 curl -fsSLo emulators.json https://emuforge.org/hub/api/v1/emulators.json
 tools/builds.sh emulators.json builds.json    # gh has to be signed in
 tools/logos.sh emulators.json logos site
+tools/wasm.sh emulators.json builds.json site
 tools/docs.sh emulators.json docs    # or put your own in docs/<emulator>/docs, and any word in docs/<emulator>/commit
 cargo run --release -- emulators.json builds.json logos docs site && cp -r assets site/assets
 python3 -m http.server -d site

@@ -83,6 +83,47 @@ fn main() -> ExitCode {
     }
 }
 
+/// WebAssembly core facts for an emulator's in-browser demo (`site/wasm/<id>/`).
+#[derive(Clone, Debug, Default)]
+struct WasmDemo {
+    /// Accepted file extensions from `<id>.json`'s `emulator.files`, lowercase ASCII alphanumeric.
+    files: Vec<String>,
+    /// Release tag or commit from `<id>.json`'s `wasm.commit`.
+    commit: String,
+    /// Raw `.wasm` size in bytes.
+    bytes: u64,
+}
+
+impl WasmDemo {
+    fn of(id: &str, out: &Path) -> Option<Self> {
+        let wasm_path = out.join(format!("wasm/{id}/{id}.wasm"));
+        let bytes = fs::metadata(&wasm_path).ok()?.len();
+        let meta: Option<Value> = fs::read_to_string(out.join(format!("wasm/{id}/{id}.json")))
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok());
+        let mut files = Vec::new();
+        if let Some(arr) = meta.as_ref().and_then(|m| m["emulator"]["files"].as_array()) {
+            for item in arr {
+                let Some(ext) = item.as_str() else { continue };
+                let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+                if !ext.is_empty()
+                    && ext.len() <= 12
+                    && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+                    && !files.contains(&ext)
+                {
+                    files.push(ext);
+                }
+            }
+        }
+        let commit = meta
+            .as_ref()
+            .and_then(|m| m["wasm"]["commit"].as_str().or_else(|| m["emulator"]["commit"].as_str()))
+            .unwrap_or("")
+            .to_owned();
+        Some(Self { files, commit, bytes })
+    }
+}
+
 /// What an emulator's pages have from its own repository.
 #[derive(Default)]
 struct Brand {
@@ -96,6 +137,8 @@ struct Brand {
     docs: Option<Docs>,
     /// Its builds that can be downloaded.
     builds: Builds,
+    /// Its published WebAssembly core, when available in `out/wasm/<id>/`.
+    wasm: Option<WasmDemo>,
 }
 
 impl Brand {
@@ -115,6 +158,7 @@ impl Brand {
             look: look.filter(|_| logo),
             docs: Docs::of(id, &emulator.source, docs),
             builds: Builds::of(&builds[id.as_str()]),
+            wasm: WasmDemo::of(id, out),
         }
     }
 }
@@ -197,8 +241,11 @@ enum Script {
     None,
     /// Fills in what games do from the hub's API (`assets/compat.js`), with the site's words for it.
     Compat,
-    /// An emulator's overview page: compatibility facts (`assets/compat.js`) and the download picker (`assets/downloads.js`).
-    Overview,
+    /// An emulator's overview page: compatibility facts (`assets/compat.js`), the download picker
+    /// (`assets/downloads.js`), and optionally the in-browser Wasm demo (`assets/wasm-demo.js`).
+    Overview {
+        wasm: bool,
+    },
     /// Searches the documentation, in a file that it fetches.
     Docs,
 }
@@ -228,30 +275,37 @@ impl Shell<'_> {
         } else {
             format!("<meta name=\"description\" content=\"{}\">\n", esc(self.about))
         };
-        let (script, connect) = match self.script {
-            Script::None => (String::new(), ""),
+        let (script, csp_extra) = match self.script {
+            Script::None => (String::new(), "script-src 'self';"),
             Script::Compat => (
                 format!(
                     "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n",
                     compat_words()
                 ),
-                " connect-src 'self';",
+                "script-src 'self'; connect-src 'self';",
             ),
-            Script::Overview => (
+            Script::Overview { wasm: false } => (
                 format!(
                     "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n<script src=\"/assets/downloads.js\" defer></script>\n",
                     compat_words()
                 ),
-                " connect-src 'self';",
+                "script-src 'self'; connect-src 'self';",
+            ),
+            Script::Overview { wasm: true } => (
+                format!(
+                    "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n<script src=\"/assets/downloads.js\" defer></script>\n<script src=\"/assets/wasm-demo.js\" defer></script>\n",
+                    compat_words()
+                ),
+                "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self';",
             ),
             Script::Docs => (
                 "<script src=\"/assets/docs.js\" defer></script>\n".to_owned(),
-                " connect-src 'self';",
+                "script-src 'self'; connect-src 'self';",
             ),
         };
         format!(
             "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-             <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self';{connect} base-uri 'none'; form-action 'none'\">\n\
+             <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; style-src 'self'; {csp_extra} base-uri 'none'; form-action 'none'\">\n\
              <title>{title}</title>\n{about}<link rel=\"stylesheet\" href=\"/assets/site.css\">\n{head}{script}\
              {header}\n<main class=\"w\">{main}</main>\n<footer><div class=\"w\">{footer}Results come from people who run the games on their own machines. The pictures show the games as emulated and belong to the games' owners.</div></footer>\n</html>\n"
         )
@@ -652,6 +706,46 @@ fn vision(id: &str) -> String {
     )
 }
 
+/// Sidebar box that lets a visitor try a Wasm-enabled emulator in their browser.
+fn try_browser(e: &Summary, wasm: &WasmDemo) -> String {
+    let id = esc(&e.emulator.id);
+    let system = esc(&e.emulator.system_name);
+    let accept = if wasm.files.is_empty() {
+        String::new()
+    } else {
+        let exts = wasm.files.iter().map(|ext| format!(".{ext}")).collect::<Vec<_>>().join(",");
+        format!(" accept=\"{}\"", esc(&exts))
+    };
+    let commit = esc(&wasm.commit);
+    let bytes = wasm.bytes;
+    format!(
+        "<section class=\"box try\" id=\"try-browser\" aria-label=\"Try {id} in your browser\" \
+         data-wasm-demo data-wasm-url=\"/wasm/{id}/{id}.wasm\" data-wasm-commit=\"{commit}\" \
+         data-wasm-bytes=\"{bytes}\" data-emulator=\"{id}\">\n\
+         <input type=\"file\" id=\"try-rom\"{accept} hidden>\n\
+         <div id=\"try-collapsed\">\n\
+         <div class=\"try-head\"><h2>Try {id} in your browser</h2><span class=\"try-meta\">WebAssembly</span></div>\n\
+         <p class=\"dim\">Pick a {system} file from your device to play it here. Nothing is uploaded.</p>\n\
+         <div class=\"try-pick\"><button type=\"button\" class=\"dl-btn try-btn\" data-try-open>Open a game…</button><span class=\"dim try-hint\">or drop a file here</span></div>\n\
+         <noscript><p class=\"dim\">The in-browser demo needs JavaScript.</p></noscript>\n\
+         </div>\n\
+         <div id=\"try-expanded\" hidden>\n\
+         <div class=\"try-active-head\"><span class=\"try-file\" id=\"try-file-name\"></span><button type=\"button\" class=\"try-close\" id=\"try-close\">Close</button></div>\n\
+         <div class=\"try-stage\" id=\"try-stage\"><canvas id=\"try-screen\" width=\"256\" height=\"224\" tabindex=\"0\"></canvas><button type=\"button\" class=\"try-audio-hint\" id=\"try-audio-hint\" hidden>Click or press a key for audio</button></div>\n\
+         <div class=\"try-bar\"><button type=\"button\" data-try-open>Open another…</button><button type=\"button\" id=\"try-reset\">Reset</button><button type=\"button\" id=\"try-mute\" aria-pressed=\"false\">Mute</button><button type=\"button\" id=\"try-full\">Fullscreen</button></div>\n\
+         <div class=\"try-perf\" aria-label=\"Emulator performance\">\n\
+         <div class=\"try-stat\"><span class=\"try-stat-k\">Speed</span><span class=\"try-stat-v\" id=\"p-fps\">—</span><span class=\"try-stat-s\" id=\"p-frame\">—</span></div>\n\
+         <div class=\"try-stat\"><span class=\"try-stat-k\">Memory</span><span class=\"try-stat-v\" id=\"p-mem\">—</span><span class=\"try-stat-s\">Wasm linear memory</span></div>\n\
+         <div class=\"try-stat\"><span class=\"try-stat-k\">Core</span><span class=\"try-stat-v\" id=\"p-core\">—</span><span class=\"try-stat-s\" id=\"p-core-sub\">—</span></div>\n\
+         <div class=\"try-stat\"><span class=\"try-stat-k\">Output</span><span class=\"try-stat-v\" id=\"p-video\">—</span><span class=\"try-stat-s\" id=\"p-audio\">—</span></div>\n\
+         </div>\n\
+         <p class=\"try-keys\" id=\"try-keys\"><span id=\"try-keys-list\"></span><span class=\"try-gp\" id=\"try-gp\">Gamepad: none</span></p>\n\
+         </div>\n\
+         <p class=\"try-err\" id=\"try-err\" hidden></p>\n\
+         </section>"
+    )
+}
+
 fn overview(e: &Summary, brand: &Brand, frontend: &FrontendBuilds) -> String {
     let s = e;
     let id = esc(&s.emulator.id);
@@ -661,13 +755,16 @@ fn overview(e: &Summary, brand: &Brand, frontend: &FrontendBuilds) -> String {
     let article = words.map_or("", |page| &page.html);
     let article =
         if article.is_empty() { String::new() } else { format!("<article>{article}</article>") };
+    let sidebar = match &brand.wasm {
+        Some(wasm) => format!("<div class=\"side\">{}{}</div>", try_browser(e, wasm), start(e)),
+        None => start(e),
+    };
     let _ = write!(
         main,
-        "<div class=\"intro\"><div><h1>{}</h1><p class=\"lead\">{}</p>{}{article}</div>{}</div><h2>Compatibility</h2>",
+        "<div class=\"intro\"><div><h1>{}</h1><p class=\"lead\">{}</p>{}{article}</div>{sidebar}</div><h2>Compatibility</h2>",
         esc(if title.is_empty() { &s.emulator.system_name } else { title }),
         esc(&s.emulator.about),
         downloads(&s.emulator.id, &s.emulator.source, &brand.builds, frontend),
-        start(e),
     );
     // How its games do is filled in from the hub
     let _ = write!(
@@ -682,7 +779,7 @@ fn overview(e: &Summary, brand: &Brand, frontend: &FrontendBuilds) -> String {
         here: &format!("/emulators/{}/", s.emulator.id),
         title: &s.emulator.id,
         about: &s.emulator.about,
-        script: Script::Overview,
+        script: Script::Overview { wasm: brand.wasm.is_some() },
     }
     .html(&main)
 }
@@ -1018,5 +1115,58 @@ pub mod tests {
         e.emulator.system_name = "<b>\"x".into();
         assert!(list(&e, &Brand::default()).contains("data-console=\"&lt;b&gt;&quot;x\""));
         assert_eq!(query("a b&c"), "a%20b%26c");
+    }
+
+    #[test]
+    fn overview_adds_wasm_demo_box_and_csp_only_when_wasm_core_exists() {
+        let e = emulator();
+        let fe = FrontendBuilds::default();
+
+        let without = overview(&e, &Brand::default(), &fe);
+        assert!(!without.contains("id=\"try-browser\""));
+        assert!(!without.contains("/assets/wasm-demo.js"));
+        assert!(!without.contains("wasm-unsafe-eval"));
+
+        let brand = Brand {
+            wasm: Some(WasmDemo {
+                files: vec!["sfc".into(), "smc".into(), "zip".into()],
+                commit: "1ccb84f".into(),
+                bytes: 1_393_501,
+            }),
+            ..Brand::default()
+        };
+        let with = overview(&e, &brand, &fe);
+        let try_pos = with.find("id=\"try-browser\"").expect("try-browser box");
+        let start_pos = with.find("id=\"start\"").expect("start box");
+        assert!(try_pos < start_pos, "browser demo box sits above Work on box");
+        assert!(with.contains("<div class=\"side\">"));
+        assert!(with.contains("data-wasm-url=\"/wasm/emu/emu.wasm\""));
+        assert!(with.contains("data-wasm-commit=\"1ccb84f\""));
+        assert!(with.contains("data-wasm-bytes=\"1393501\""));
+        assert!(with.contains("accept=\".sfc,.smc,.zip\""));
+        assert!(with.contains("or drop a file here"));
+        assert!(with.contains("<script src=\"/assets/wasm-demo.js\" defer></script>"));
+        assert!(with.contains("script-src 'self' 'wasm-unsafe-eval'; worker-src 'self';"));
+    }
+
+    #[test]
+    fn wasm_demo_reads_manifest_and_filters_unsafe_extensions() {
+        let dir = std::env::temp_dir().join(format!("emuforge-site-wasm-{}", std::process::id()));
+        let wasm_dir = dir.join("wasm/emu");
+        fs::create_dir_all(&wasm_dir).unwrap();
+        fs::write(wasm_dir.join("emu.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        fs::write(
+            wasm_dir.join("emu.json"),
+            r#"{"emulator":{"files":[".SFC","smc","zip","../bad","smc","a\"b"]},"wasm":{"commit":"abc1234"}}"#,
+        )
+        .unwrap();
+
+        let demo = WasmDemo::of("emu", &dir).expect("reads wasm demo");
+        assert_eq!(demo.files, vec!["sfc", "smc", "zip"]);
+        assert_eq!(demo.commit, "abc1234");
+        assert_eq!(demo.bytes, 8);
+        assert!(WasmDemo::of("missing", &dir).is_none());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
