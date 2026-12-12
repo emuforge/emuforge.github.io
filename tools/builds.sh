@@ -14,7 +14,7 @@ query='query($owner: String!, $name: String!) {
   }
 }
 fragment build on Release {
-  tagName createdAt isPrerelease isDraft releaseAssets(first: 50) { nodes { name } }
+  tagName createdAt isPrerelease isDraft releaseAssets(first: 100) { nodes { name } }
 }'
 # shellcheck disable=SC2016 # the query has variables of its own
 cores_query='query($owner: String!, $name: String!, $expr: String!) {

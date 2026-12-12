@@ -150,6 +150,7 @@ fn is_hidden_asset(file: &str) -> bool {
         || file.ends_with(".idsig")
         || file.ends_with(".asc")
         || file.ends_with("-linux-lab.tar.gz")
+        || file.ends_with("-linux-musl-lab.tar.gz")
 }
 
 fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Download> {
@@ -175,6 +176,10 @@ fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Do
             ("macos-arm64", "macOS (Apple silicon, emuforge core zip)", 21)
         } else if file.contains("-x86_64-macos-") {
             ("macos-x86_64", "macOS (Intel, emuforge core zip)", 22)
+        } else if file.contains("-x86_64-linux-musl") {
+            ("linux-x86_64-musl", "Linux (x86-64 musl, emuforge core zip)", 32)
+        } else if file.contains("-arm64-linux-musl") || file.contains("-aarch64-linux-musl") {
+            ("linux-arm64-musl", "Linux (ARM64 musl, emuforge core zip)", 33)
         } else if file.contains("-x86_64-linux-") {
             ("linux-x86_64", "Linux (x86-64, emuforge core zip)", 30)
         } else if file.contains("-arm64-linux-") || file.contains("-aarch64-linux-") {
@@ -207,6 +212,10 @@ fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Do
             ("macos-arm64", "macos", "macOS (Apple silicon, RetroArch core zip)", 21)
         } else if file.contains("-x86_64-macos-") {
             ("macos-x86_64", "macos", "macOS (Intel, RetroArch core zip)", 22)
+        } else if file.contains("-x86_64-linux-musl") {
+            ("linux-x86_64-musl", "linux", "Linux (x86-64 musl, RetroArch core zip)", 32)
+        } else if file.contains("-arm64-linux-musl") || file.contains("-aarch64-linux-musl") {
+            ("linux-arm64-musl", "linux", "Linux (ARM64 musl, RetroArch core zip)", 33)
         } else if file.contains("-x86_64-linux-") {
             ("linux-x86_64", "linux", "Linux (x86-64, RetroArch core zip)", 30)
         } else if file.contains("-arm64-linux-") || file.contains("-aarch64-linux-") {
@@ -259,6 +268,18 @@ fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Do
         Some(("macos-arm64", "macOS (Apple silicon, zip)", 21))
     } else if file.contains("-x86_64-macos") {
         Some(("macos-x86_64", "macOS (Intel, zip)", 22))
+    } else if file.contains("-x86_64-linux-musl") && file.ends_with(".AppImage") {
+        Some(("linux-x86_64-musl", "Linux (x86-64 musl, AppImage)", 34))
+    } else if file.contains("-x86_64-linux-musl") && file.ends_with(".tar.gz") {
+        Some(("linux-x86_64-musl", "Linux (x86-64 musl, tar.gz)", 35))
+    } else if (file.contains("-arm64-linux-musl") || file.contains("-aarch64-linux-musl"))
+        && file.ends_with(".AppImage")
+    {
+        Some(("linux-arm64-musl", "Linux (ARM64 musl, AppImage)", 36))
+    } else if (file.contains("-arm64-linux-musl") || file.contains("-aarch64-linux-musl"))
+        && file.ends_with(".tar.gz")
+    {
+        Some(("linux-arm64-musl", "Linux (ARM64 musl, tar.gz)", 37))
     } else if file.contains("-x86_64-linux-") && file.ends_with(".AppImage") {
         Some(("linux-x86_64", "Linux (x86-64, AppImage)", 30))
     } else if file.contains("-x86_64-linux-") && file.ends_with(".tar.gz") {
@@ -389,6 +410,58 @@ mod tests {
         assert_eq!(
             fb.channels().map(|(s, n)| (s.tag.as_str(), n.tag.as_str())),
             Some(("4c865c9", "4c865c9"))
+        );
+    }
+
+    #[test]
+    fn classifies_linux_arm64_and_musl_assets() {
+        let build = Build::of(&serde_json::json!({
+            "tag": "abc1234",
+            "date": "2026-12-12",
+            "files": [
+                "nesemu-abc1234-aarch64-linux-lab.tar.gz",
+                "nesemu-abc1234-x86_64-linux-musl-lab.tar.gz",
+                "nesemu-abc1234-aarch64-linux-musl-lab.tar.gz",
+                "nesemu-abc1234-aarch64-linux-glibc.AppImage",
+                "nesemu-abc1234-aarch64-linux-glibc.tar.gz",
+                "nesemu-abc1234-x86_64-linux-musl.AppImage",
+                "nesemu-abc1234-x86_64-linux-musl.tar.gz",
+                "nesemu-abc1234-aarch64-linux-musl.AppImage",
+                "nesemu-abc1234-aarch64-linux-musl.tar.gz",
+                "nesemu-abc1234-aarch64-linux-libretro.zip",
+                "nesemu-abc1234-x86_64-linux-musl-libretro.zip",
+                "nesemu-abc1234-aarch64-linux-musl-libretro.zip",
+                "xbemu-abc1234-aarch64-linux-musl-core.zip"
+            ]
+        }))
+        .unwrap();
+
+        let items = build.downloads("emuforge/nesemu", false);
+        assert!(!items.iter().any(|d| d.file.contains("-lab.tar.gz")));
+        assert_eq!(items.len(), 10);
+
+        let by_file = |f: &str| items.iter().find(|d| d.file == f).unwrap();
+        assert_eq!(by_file("nesemu-abc1234-aarch64-linux-glibc.AppImage").platform, "linux-arm64");
+        assert_eq!(
+            by_file("nesemu-abc1234-x86_64-linux-musl.AppImage").platform,
+            "linux-x86_64-musl"
+        );
+        assert_eq!(
+            by_file("nesemu-abc1234-aarch64-linux-musl.tar.gz").platform,
+            "linux-arm64-musl"
+        );
+        assert_eq!(by_file("nesemu-abc1234-aarch64-linux-libretro.zip").platform, "linux-arm64");
+        assert_eq!(
+            by_file("nesemu-abc1234-x86_64-linux-musl-libretro.zip").platform,
+            "linux-x86_64-musl"
+        );
+        assert_eq!(
+            by_file("nesemu-abc1234-aarch64-linux-musl-libretro.zip").platform,
+            "linux-arm64-musl"
+        );
+        assert_eq!(
+            by_file("xbemu-abc1234-aarch64-linux-musl-core.zip").platform,
+            "linux-arm64-musl"
         );
     }
 }
