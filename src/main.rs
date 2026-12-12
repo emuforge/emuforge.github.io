@@ -435,11 +435,10 @@ fn logo(id: &str, brand: &Brand) -> String {
 
 /// How to get the harness. The harness answers everything else, so this has
 /// no more than what gets people there.
-const CLONE: &str = r#"<p>Clone the harness, which has the project's guides and tools, and start your agent in it:</p>
+const CLONE: &str = r#"<p>Clone the harness, which has the project's guides and tools, and start any agent in it:</p>
 <pre class="run"><code>git clone https://github.com/emuforge/harness
-cd harness
-claude</code></pre>
-<p class="dim">That starts Claude Code. Any agent that reads <code>AGENTS.md</code> works.</p>
+cd harness</code></pre>
+<p class="dim">Any agent that reads <code>AGENTS.md</code> works.</p>
 "#;
 
 /// What comes after what to ask for.
