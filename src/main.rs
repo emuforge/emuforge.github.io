@@ -173,7 +173,8 @@ fn build(
     let frontend = FrontendBuilds::of(builds);
     let brands: Vec<(&Summary, Brand)> =
         all.iter().map(|e| (e, Brand::of(e, builds, logos, docs, out))).collect();
-    let mut pages = vec![(String::new(), home(&brands)), ("play/".to_owned(), play_all(all))];
+    let mut pages =
+        vec![(String::new(), home(&brands, &frontend)), ("play/".to_owned(), play_all(all))];
     for (e, brand) in &brands {
         let id = &e.emulator.id;
         if let Some(look) = &brand.look {
@@ -239,6 +240,8 @@ fn query(text: &str) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Script {
     None,
+    /// Homepage: compatibility counts (`assets/compat.js`) and frontend hero download picker (`assets/downloads.js`).
+    Home,
     /// Fills in what games do from the hub's API (`assets/compat.js`), with the site's words for it.
     Compat,
     /// An emulator's overview page: compatibility facts (`assets/compat.js`), the download picker
@@ -277,6 +280,13 @@ impl Shell<'_> {
         };
         let (script, csp_extra) = match self.script {
             Script::None => (String::new(), "script-src 'self';"),
+            Script::Home => (
+                format!(
+                    "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n<script src=\"/assets/downloads.js\" defer></script>\n",
+                    compat_words()
+                ),
+                "script-src 'self'; connect-src 'self';",
+            ),
             Script::Compat => (
                 format!(
                     "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n",
@@ -445,18 +455,55 @@ const POINTS: &str = r#"<li><b>Games keep running.</b> A change that breaks a ga
 <li><b>Credit comes with the code.</b> We port established emulators where their license allows it, and credit their authors.</li>
 "#;
 
-/// The top of the first page: what emuforge is, and how to start.
-fn intro() -> String {
+/// Primary frontend hero download box on the homepage.
+fn frontend_hero(frontend: &FrontendBuilds) -> String {
+    let Some((channel, build)) = frontend.primary() else {
+        let url = format!("https://github.com/{}/releases", esc(&frontend.source));
+        return format!(
+            "<section class=\"box dl dl-primary\" id=\"download\">\
+             <div class=\"dl-head\"><h2>Download emuforge</h2><span class=\"dl-meta\">All-in-one app</span></div>\
+             <p class=\"dim\">One slim app for every emuforge emulator. Point it at your ROM collection and it automatically downloads and updates fast Rust cores for your games.</p>\
+             <div class=\"dl-row\"><a class=\"dl-btn main\" href=\"{url}\">Download on GitHub</a></div>\
+             </section>"
+        );
+    };
+    let items = build.downloads(&frontend.source, true);
+    let refs: Vec<&Download> = items.iter().collect();
+    let release_url =
+        format!("https://github.com/{}/releases/tag/{}", esc(&frontend.source), query(&build.tag));
+    let groups = optgroup("emuforge frontend", &refs, Some(&build.tag));
+    let badge = if channel == "stable" { "Stable" } else { "Nightly" };
+    format!(
+        "<section class=\"box dl dl-primary\" id=\"download\" data-dl-box data-emulator=\"emuforge\" data-channel=\"{channel}\" data-release-url=\"{release_url}\">\
+         <div class=\"dl-head\"><h2>Download emuforge</h2><span class=\"dl-meta\">{badge} <code>{}</code> · {}</span></div>\
+         <p class=\"dim\">One slim app for every emuforge emulator. Point it at your ROM collection and it automatically downloads and updates fast Rust cores for your games.</p>\
+         <div class=\"dl-row\">\
+         <label class=\"sr-only\" for=\"dl-frontend\">Choose a download for emuforge frontend</label>\
+         <select id=\"dl-frontend\" class=\"dl-select\" data-dl-select>{groups}</select>\
+         <a class=\"dl-btn main\" data-dl-btn href=\"{release_url}\">Download</a>\
+         </div>\
+         <p class=\"dl-foot dim\"><span data-dl-note></span><a href=\"{release_url}\">All files and SHA256SUMS on GitHub</a> · Standalone emulators and RetroArch cores are on each emulator's page below.</p>\
+         <noscript><p class=\"dim\">Without JavaScript, Download opens all files on GitHub.</p></noscript>\
+         </section>",
+        esc(&build.tag),
+        esc(&build.date),
+    )
+}
+
+/// The top of the first page: what emuforge is, the frontend download CTA, and how to contribute.
+fn intro(frontend: &FrontendBuilds) -> String {
+    let hero = frontend_hero(frontend);
     format!(
         r#"<div class="intro"><div>
 <h1>Emulators built and maintained with agents</h1>
 <p class="lead">emuforge is a family of open source emulators in Rust. People and their AI agents build, test and maintain them together.</p>
 {WHY}
+{hero}
 <ul class="points">
 {POINTS}</ul>
 </div>
 <section class="box" id="start">
-<h2>Get started</h2>
+<h2>Contribute with your agent</h2>
 {CLONE}<p>Then ask it anything about emuforge, or say what to work on:</p>
 <ul class="say">
 <li>What is emuforge, and how can I help?
@@ -471,8 +518,8 @@ fn intro() -> String {
     )
 }
 
-fn home(all: &[(&Summary, Brand)]) -> String {
-    let mut main = intro();
+fn home(all: &[(&Summary, Brand)], frontend: &FrontendBuilds) -> String {
+    let mut main = intro(frontend);
     main.push_str("<h2 class=\"part\" id=\"emulators\">Emulators</h2><ul class=\"cards\">\n");
     for (e, brand) in all {
         main.push_str(&card(e, brand));
@@ -481,9 +528,9 @@ fn home(all: &[(&Summary, Brand)]) -> String {
     // The cards' numbers come from the hub
     page_with(
         "emuforge",
-        "Open source emulators in Rust, built and maintained by people and their AI agents. Clone the harness, start your agent, and ask or build.",
+        "Open source emulators in Rust, built and maintained by people and their AI agents. Download the emuforge app, point it at your games, or contribute with your agent.",
         &main,
-        Script::Compat,
+        Script::Home,
     )
 }
 
@@ -554,6 +601,8 @@ fn download_box(
     let standalone: Vec<&Download> =
         emu_items.iter().filter(|d| d.kind == DownloadKind::Standalone).collect();
     let fe_refs: Vec<&Download> = fe_items.iter().collect();
+    let core_items: Vec<&Download> =
+        emu_items.iter().filter(|d| d.kind == DownloadKind::Core).collect();
     let retroarch: Vec<&Download> =
         emu_items.iter().filter(|d| d.kind == DownloadKind::RetroArch).collect();
     let wasm: Vec<&Download> = emu_items.iter().filter(|d| d.kind == DownloadKind::Wasm).collect();
@@ -561,15 +610,16 @@ fn download_box(
         emu_items.iter().filter(|d| d.kind == DownloadKind::Other).collect();
 
     let mut groups = String::new();
-    groups.push_str(&optgroup(&format!("Standalone ({id})"), &standalone, None));
     if let Some((_, fb)) = frontend {
         groups.push_str(&optgroup(
-            &format!("emuforge frontend (all-in-one, {})", fb.tag),
+            &format!("emuforge app (recommended, all-in-one, {})", fb.tag),
             &fe_refs,
             Some(&fb.tag),
         ));
     }
-    groups.push_str(&optgroup("RetroArch (libretro core)", &retroarch, None));
+    groups.push_str(&optgroup(&format!("Standalone ({id})"), &standalone, None));
+    groups.push_str(&optgroup("emuforge core (forge-c)", &core_items, None));
+    groups.push_str(&optgroup("RetroArch / emuforge core (libretro + forge-c)", &retroarch, None));
     groups.push_str(&optgroup("WebAssembly", &wasm, None));
     groups.push_str(&optgroup("Other files", &other, None));
 
@@ -932,7 +982,10 @@ pub mod tests {
         }
         let fe = FrontendBuilds::default();
         assert!(overview(&e, &brand, &fe).contains("<div data-facts=\"emu\" data-source=\"o/r\">"));
-        assert!(home(&[(&e, brand)]).contains("<p class=\"games\" data-tested=\"emu\"></p>"));
+        assert!(
+            home(&[(&e, brand)], &FrontendBuilds::default())
+                .contains("<p class=\"games\" data-tested=\"emu\"></p>")
+        );
         let words: serde_json::Value = serde_json::from_str(&compat_words()).unwrap();
         assert_eq!(words["states"].as_array().unwrap().len(), STATES.len());
         assert_eq!(words["ended"]["fatal"], "The emulator stopped the game");
@@ -963,7 +1016,10 @@ pub mod tests {
         assert!(all.contains("<a href=\"/emulators/emu/play/\">emu</a>: Console"));
         assert!(all.contains("<a href=\"/play/\">Play and report</a>"));
         assert!(all.contains("<code>/play</code></pre>\n<p>Nothing else is needed: your agent asks which console you want to play"));
-        assert!(home(&[]).contains("<code>/play</code> to playtest your games"));
+        assert!(
+            home(&[], &FrontendBuilds::default())
+                .contains("<code>/play</code> to playtest your games")
+        );
     }
 
     #[test]
@@ -1010,7 +1066,8 @@ pub mod tests {
     #[test]
     fn the_first_page_says_how_to_start_and_then_has_a_card_for_each_emulator() {
         let e = emulator();
-        let html = home(&[(&e, Brand::default()), (&e, Brand::default())]);
+        let html =
+            home(&[(&e, Brand::default()), (&e, Brand::default())], &FrontendBuilds::default());
         let start = html.find("git clone https://github.com/emuforge/harness").unwrap();
         assert!(start < html.find("class=\"cards\"").unwrap());
         assert_eq!(html.matches("<a class=\"to\" href=\"/emulators/emu/\">").count(), 2);
@@ -1066,8 +1123,12 @@ pub mod tests {
             "class=\"box dl dl-primary\" data-dl-box data-emulator=\"emu\" data-channel=\"nightly\""
         ));
         assert!(html.contains("<optgroup label=\"Standalone (emu)\">"));
-        assert!(html.contains("<optgroup label=\"emuforge frontend (all-in-one, 4c865c9)\">"));
-        assert!(html.contains("<optgroup label=\"RetroArch (libretro core)\">"));
+        assert!(
+            html.contains("<optgroup label=\"emuforge app (recommended, all-in-one, 4c865c9)\">")
+        );
+        assert!(
+            html.contains("<optgroup label=\"RetroArch / emuforge core (libretro + forge-c)\">")
+        );
         assert!(html.contains("<optgroup label=\"WebAssembly\">"));
         assert!(html.contains("data-ra-os=\"linux\""));
         assert!(!html.contains("linux-lab.tar.gz"));

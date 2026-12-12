@@ -5,8 +5,9 @@ use serde_json::Value;
 /// Which group a downloadable release file belongs to in the picker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DownloadKind {
-    Standalone,
     Frontend,
+    Standalone,
+    Core,
     RetroArch,
     Wasm,
     Other,
@@ -15,8 +16,9 @@ pub enum DownloadKind {
 impl DownloadKind {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Standalone => "standalone",
             Self::Frontend => "frontend",
+            Self::Standalone => "standalone",
+            Self::Core => "core",
             Self::RetroArch => "retroarch",
             Self::Wasm => "wasm",
             Self::Other => "other",
@@ -45,7 +47,9 @@ pub struct Build {
     /// When its commit was made.
     pub date: String,
     pub files: Vec<String>,
-    /// For the emuforge frontend, the emulator IDs bundled into this build.
+    /// For legacy frontend builds, the emulator IDs bundled into the build (unused now that
+    /// emuforge frontend loads cores dynamically).
+    #[allow(dead_code)]
     pub cores: Vec<String>,
 }
 
@@ -72,11 +76,20 @@ impl FrontendBuilds {
         Self { source, builds: Builds::of(node) }
     }
 
-    /// The frontend build for `stable` (or `nightly`) if it bundles `emulator_id`.
-    pub fn for_emulator(&self, emulator_id: &str, stable: bool) -> Option<&Build> {
-        let build =
-            if stable { self.builds.stable.as_ref()? } else { self.builds.nightly.as_ref()? };
-        build.cores.iter().any(|c| c == emulator_id).then_some(build)
+    /// The frontend build for `stable` (or `nightly`). Because emuforge frontend loads cores
+    /// dynamically via `forge-c` from the hub manifest, any frontend release supports every
+    /// emuforge emulator.
+    pub fn for_emulator(&self, _emulator_id: &str, stable: bool) -> Option<&Build> {
+        if stable { self.builds.stable.as_ref() } else { self.builds.nightly.as_ref() }
+    }
+
+    /// The primary frontend build to feature on the homepage (Stable if available, else Nightly).
+    pub fn primary(&self) -> Option<(&'static str, &Build)> {
+        self.builds
+            .stable
+            .as_ref()
+            .map(|b| ("stable", b))
+            .or_else(|| self.builds.nightly.as_ref().map(|b| ("nightly", b)))
     }
 }
 
@@ -150,7 +163,39 @@ fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Do
     );
     let base_kind = if is_frontend { DownloadKind::Frontend } else { DownloadKind::Standalone };
 
-    // RetroArch / libretro core zips.
+    // Pure forge-c core zips (for live/GPU cores such as xbemu).
+    if file.ends_with("-core.zip") {
+        let (platform, label, rank) = if file.contains("-x86_64-windows-") {
+            ("windows-x86_64", "Windows (x86-64, emuforge core zip)", 10)
+        } else if file.contains("-arm64-windows-") {
+            ("windows-arm64", "Windows (ARM64, emuforge core zip)", 11)
+        } else if file.contains("-universal-macos-") {
+            ("macos-universal", "macOS (Universal, emuforge core zip)", 20)
+        } else if file.contains("-arm64-macos-") {
+            ("macos-arm64", "macOS (Apple silicon, emuforge core zip)", 21)
+        } else if file.contains("-x86_64-macos-") {
+            ("macos-x86_64", "macOS (Intel, emuforge core zip)", 22)
+        } else if file.contains("-x86_64-linux-") {
+            ("linux-x86_64", "Linux (x86-64, emuforge core zip)", 30)
+        } else if file.contains("-arm64-linux-") || file.contains("-aarch64-linux-") {
+            ("linux-arm64", "Linux (ARM64, emuforge core zip)", 31)
+        } else if file.contains("-arm64-android-") {
+            ("android-arm64", "Android (ARM64, emuforge core zip)", 40)
+        } else {
+            ("other", "emuforge core zip", 90)
+        };
+        return Some(Download {
+            file: file.to_owned(),
+            url,
+            kind: DownloadKind::Core,
+            platform,
+            ra_os: None,
+            label: label.to_owned(),
+            rank,
+        });
+    }
+
+    // RetroArch / libretro core zips (dual-export forge-c + libretro).
     if file.ends_with("-libretro.zip") {
         let (platform, ra_os, label, rank) = if file.contains("-x86_64-windows-") {
             ("windows-x86_64", "windows", "Windows (x86-64, RetroArch core zip)", 10)
@@ -339,7 +384,8 @@ mod tests {
         let items = nes.downloads(&fb.source, true);
         assert_eq!(items.len(), 2);
         assert!(items.iter().all(|d| d.kind == DownloadKind::Frontend));
-        assert!(fb.for_emulator("gbaemu", false).is_none());
+        assert!(fb.for_emulator("gbaemu", false).is_some());
         assert!(fb.for_emulator("nesemu", true).is_none());
+        assert_eq!(fb.primary().map(|(ch, b)| (ch, b.tag.as_str())), Some(("nightly", "4c865c9")));
     }
 }

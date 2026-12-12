@@ -50,10 +50,10 @@
     return {os: 'unknown', label: '', prefs: []};
   };
 
-  // Chooses the best option for a detected platform: standalone first, then frontend, then RetroArch.
+  // Chooses the best option for a detected platform: frontend app first, then standalone, then core/RetroArch.
   const pickOption = (options, detected) => {
     if (!detected || !Array.isArray(detected.prefs) || !detected.prefs.length) return null;
-    for (const kind of ['standalone', 'frontend', 'retroarch']) {
+    for (const kind of ['frontend', 'standalone', 'core', 'retroarch']) {
       for (const pref of detected.prefs) {
         const match = options.find((o) => o.kind === kind && o.platform === pref);
         if (match) return match;

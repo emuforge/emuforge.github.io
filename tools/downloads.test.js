@@ -40,7 +40,7 @@ test('detectPlatform recognizes desktop and mobile platforms and architectures',
   );
 });
 
-test('pickOption prefers standalone, then frontend, then RetroArch in platform preference order', () => {
+test('pickOption prefers frontend, then standalone, then core/RetroArch in platform preference order', () => {
   const options = [
     {value: 'win-standalone', kind: 'standalone', platform: 'windows-x86_64'},
     {value: 'linux-appimage', kind: 'standalone', platform: 'linux-x86_64'},
@@ -51,11 +51,11 @@ test('pickOption prefers standalone, then frontend, then RetroArch in platform p
     {value: 'android-frontend', kind: 'frontend', platform: 'android-arm64'},
   ];
 
-  // Linux prefers standalone AppImage (listed before tar.gz) over frontend and RetroArch.
-  assert.equal(d.pickOption(options, {prefs: ['linux-x86_64']}).value, 'linux-appimage');
-  // Apple silicon falls back to universal macOS standalone when arm64-only does not exist.
+  // Linux prefers emuforge frontend over standalone and RetroArch.
+  assert.equal(d.pickOption(options, {prefs: ['linux-x86_64']}).value, 'linux-frontend');
+  // Apple silicon falls back to universal macOS standalone when frontend is absent.
   assert.equal(d.pickOption(options, {prefs: ['macos-arm64', 'macos-universal']}).value, 'mac-universal');
-  // Android falls back to frontend when standalone Android APK is absent.
+  // Android picks frontend APK.
   assert.equal(d.pickOption(options, {prefs: ['android-arm64']}).value, 'android-frontend');
   // iOS has no matching build.
   assert.equal(d.pickOption(options, {prefs: []}), null);
