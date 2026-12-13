@@ -16,7 +16,6 @@
 
 mod builds;
 mod docs;
-mod look;
 mod play;
 
 use std::fmt::Write as _;
@@ -29,7 +28,7 @@ use docs::Docs;
 use forge_lab::api::Summary;
 use forge_lab::data::{License, Problem};
 use forge_lab::report::{Outcome, Who};
-use look::Look;
+use forge_theme::Look;
 use serde_json::Value;
 
 /// What a title's state is called, the best first: the class, the name and
@@ -328,10 +327,6 @@ const ICON: &str = "<link rel=\"icon\" href=\"/assets/emuforge-icon.svg\" type=\
 /// emuforge's logo, for a page that is light or dark as the system is.
 const LOGO: &str = "<picture><source srcset=\"/assets/emuforge-text.svg\" media=\"(prefers-color-scheme: dark)\"><img src=\"/assets/emuforge-text-light.svg\" alt=\"emuforge\" width=\"160\" height=\"40\"></picture>";
 
-/// emuforge's logo, for a page that is always dark.
-const LOGO_DARK: &str =
-    "<img src=\"/assets/emuforge-text.svg\" alt=\"emuforge\" width=\"160\" height=\"40\">";
-
 /// One of emuforge's own pages.
 fn page(title: &str, about: &str, main: &str) -> String {
     page_with(title, about, main, Script::None)
@@ -378,14 +373,18 @@ impl Page<'_> {
             ICON.to_owned()
         };
         if let Some(look) = &self.brand.look {
+            let light = look.palette(false);
+            let dark = look.palette(true);
             let _ = write!(
                 head,
-                "<meta name=\"theme-color\" content=\"{}\">\n<link rel=\"stylesheet\" href=\"/logos/{id}.css\">\n",
-                look.ground
+                "<meta name=\"theme-color\" content=\"{}\" media=\"(prefers-color-scheme: light)\">\n\
+                 <meta name=\"theme-color\" content=\"{}\" media=\"(prefers-color-scheme: dark)\">\n\
+                 <link rel=\"stylesheet\" href=\"/logos/{id}.css\">\n",
+                light.background, dark.background
             );
         }
         let logo = logo(&emulator.id, self.brand);
-        let emuforge = if self.brand.look.is_some() { LOGO_DARK } else { LOGO };
+        let emuforge = LOGO;
         let mut links = String::new();
         let docs = docs::base(&emulator.id);
         for (name, to) in [
@@ -437,7 +436,8 @@ fn logo(id: &str, brand: &Brand) -> String {
 /// no more than what gets people there.
 const CLONE: &str = r#"<p>Clone the harness, which has the project's guides and tools, and start any agent in it:</p>
 <pre class="run"><code>git clone https://github.com/emuforge/harness
-cd harness</code></pre>
+cd harness
+&lt;your agent here&gt;</code></pre>
 <p class="dim">Any agent that reads <code>AGENTS.md</code> works.</p>
 "#;
 
@@ -1060,7 +1060,9 @@ pub mod tests {
             assert!(html.contains("src=\"/logos/emu.png\""));
             assert!(html.contains("href=\"/logos/emu-icon.png\""));
             assert!(html.find("/assets/site.css") < html.find("/logos/emu.css"));
-            assert!(html.contains(&format!("<a class=\"home\" href=\"/\">{LOGO_DARK}</a>")));
+            assert!(html.contains(&format!("<a class=\"home\" href=\"/\">{LOGO}</a>")));
+            assert!(html.contains("media=\"(prefers-color-scheme: light)\""));
+            assert!(html.contains("media=\"(prefers-color-scheme: dark)\""));
             assert!(html.find("/logos/emu.png") < html.find("/assets/emuforge-text.svg"));
             assert!(!html.contains("/assets/emuforge-icon"));
             assert!(!html.contains("| emuforge</title>"));
@@ -1097,6 +1099,7 @@ pub mod tests {
         let html =
             home(&[(&e, Brand::default()), (&e, Brand::default())], &FrontendBuilds::default());
         let start = html.find("git clone https://github.com/emuforge/harness").unwrap();
+        assert!(html.contains("cd harness\n&lt;your agent here&gt;</code>"));
         assert!(start < html.find("class=\"cards\"").unwrap());
         assert_eq!(html.matches("<a class=\"to\" href=\"/emulators/emu/\">").count(), 2);
         for part in ["start", "emulators"] {

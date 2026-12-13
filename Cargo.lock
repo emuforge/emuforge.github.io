@@ -55,7 +55,7 @@ dependencies = [
 [[package]]
 name = "forge-docs"
 version = "0.1.0"
-source = "git+https://github.com/emuforge/forge?rev=ea024704a2b94a778c4f6192ee63a94cf53d778e#ea024704a2b94a778c4f6192ee63a94cf53d778e"
+source = "git+https://github.com/emuforge/forge?rev=cbe47e1c440e056ba4df2154a0e795a164597315#cbe47e1c440e056ba4df2154a0e795a164597315"
 dependencies = [
  "pulldown-cmark",
 ]
@@ -63,12 +63,17 @@ dependencies = [
 [[package]]
 name = "forge-lab"
 version = "0.1.0"
-source = "git+https://github.com/emuforge/forge?rev=ea024704a2b94a778c4f6192ee63a94cf53d778e#ea024704a2b94a778c4f6192ee63a94cf53d778e"
+source = "git+https://github.com/emuforge/forge?rev=cbe47e1c440e056ba4df2154a0e795a164597315#cbe47e1c440e056ba4df2154a0e795a164597315"
 dependencies = [
  "serde",
  "serde_json",
  "sha2",
 ]
+
+[[package]]
+name = "forge-theme"
+version = "0.1.0"
+source = "git+https://github.com/emuforge/forge?rev=cbe47e1c440e056ba4df2154a0e795a164597315#cbe47e1c440e056ba4df2154a0e795a164597315"
 
 [[package]]
 name = "generic-array"
@@ -194,6 +199,7 @@ version = "0.1.0"
 dependencies = [
  "forge-docs",
  "forge-lab",
+ "forge-theme",
  "serde",
  "serde_json",
 ]
