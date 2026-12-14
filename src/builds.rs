@@ -186,6 +186,8 @@ fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Do
             ("linux-arm64", "Linux (ARM64, emuforge core zip)", 31)
         } else if file.contains("-arm64-android-") {
             ("android-arm64", "Android (ARM64, emuforge core zip)", 40)
+        } else if file.contains("-arm64-ios-") {
+            ("ios-arm64", "iOS (ARM64, emuforge core zip)", 45)
         } else {
             ("other", "emuforge core zip", 90)
         };
@@ -294,6 +296,8 @@ fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Do
         Some(("linux-arm64", "Linux (ARM64, tar.gz)", 33))
     } else if file.contains("-arm64-android") && file.ends_with(".apk") {
         Some(("android-arm64", "Android (ARM64, APK)", 40))
+    } else if file.contains("-arm64-ios") && file.ends_with(".ipa") {
+        Some(("ios-arm64", "iOS (ARM64, IPA)", 45))
     } else {
         None
     };
@@ -463,5 +467,39 @@ mod tests {
             by_file("xbemu-abc1234-aarch64-linux-musl-core.zip").platform,
             "linux-arm64-musl"
         );
+    }
+
+    #[test]
+    fn classifies_ios_arm64_ipa_and_core_assets() {
+        let build = Build::of(&serde_json::json!({
+            "tag": "abc1234",
+            "date": "2026-12-13",
+            "files": [
+                "nesemu-abc1234-arm64-ios.ipa",
+                "nesemu-abc1234-arm64-ios-core.zip",
+                "SHA256SUMS"
+            ]
+        }))
+        .unwrap();
+
+        let items = build.downloads("emuforge/nesemu", false);
+        assert_eq!(items.len(), 2);
+        let ipa = items.iter().find(|d| d.file.ends_with(".ipa")).unwrap();
+        assert_eq!(ipa.platform, "ios-arm64");
+        assert_eq!(ipa.kind, DownloadKind::Standalone);
+        let core = items.iter().find(|d| d.file.ends_with("-core.zip")).unwrap();
+        assert_eq!(core.platform, "ios-arm64");
+        assert_eq!(core.kind, DownloadKind::Core);
+
+        let fe = Build::of(&serde_json::json!({
+            "tag": "abc1234",
+            "date": "2026-12-13",
+            "files": ["emuforge-abc1234-arm64-ios.ipa"]
+        }))
+        .unwrap();
+        let fe_items = fe.downloads("emuforge/frontend", true);
+        assert_eq!(fe_items.len(), 1);
+        assert_eq!(fe_items[0].platform, "ios-arm64");
+        assert_eq!(fe_items[0].kind, DownloadKind::Frontend);
     }
 }

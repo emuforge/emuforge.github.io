@@ -36,7 +36,7 @@ test('detectPlatform recognizes desktop and mobile platforms and architectures',
   // iPadOS reports MacIntel with touch points > 1: must not be treated as macOS desktop.
   assert.deepEqual(
     d.detectPlatform({ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5}),
-    {os: 'ios', label: 'iOS', prefs: []},
+    {os: 'ios', label: 'iOS (ARM64)', prefs: ['ios-arm64']},
   );
 });
 
@@ -49,6 +49,7 @@ test('pickOption prefers frontend, then standalone, then core/RetroArch in platf
     {value: 'linux-ra', kind: 'retroarch', platform: 'linux-x86_64'},
     {value: 'mac-universal', kind: 'standalone', platform: 'macos-universal'},
     {value: 'android-frontend', kind: 'frontend', platform: 'android-arm64'},
+    {value: 'ios-frontend', kind: 'frontend', platform: 'ios-arm64'},
   ];
 
   // Linux prefers emuforge frontend over standalone and RetroArch.
@@ -57,7 +58,9 @@ test('pickOption prefers frontend, then standalone, then core/RetroArch in platf
   assert.equal(d.pickOption(options, {prefs: ['macos-arm64', 'macos-universal']}).value, 'mac-universal');
   // Android picks frontend APK.
   assert.equal(d.pickOption(options, {prefs: ['android-arm64']}).value, 'android-frontend');
-  // iOS has no matching build.
+  // iOS picks frontend IPA.
+  assert.equal(d.pickOption(options, {prefs: ['ios-arm64']}).value, 'ios-frontend');
+  // Unknown platform has no matching build.
   assert.equal(d.pickOption(options, {prefs: []}), null);
 });
 

@@ -24,7 +24,7 @@
       return {os: 'android', label: 'Android (ARM64)', prefs: ['android-arm64']};
     }
     if (/iphone|ipad|ipod/i.test(ua) || (platform === 'MacIntel' && touchPoints > 1)) {
-      return {os: 'ios', label: 'iOS', prefs: []};
+      return {os: 'ios', label: 'iOS (ARM64)', prefs: ['ios-arm64']};
     }
     if (uadPlatform === 'Windows' || /win/i.test(platform) || /windows/i.test(ua)) {
       if (arch === 'arm' || /arm64|aarch64|woa/i.test(ua)) {
