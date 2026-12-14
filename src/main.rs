@@ -330,8 +330,21 @@ const LOGO: &str = "<picture><source srcset=\"/assets/emuforge-text.svg\" media=
 /// emuforge's Discord server invite link.
 const DISCORD_URL: &str = "https://discord.gg/hC8Cc9KpP";
 
-/// Discord's Clyde mark, inline so it works under `default-src 'none'` and inherits button text colour.
-const DISCORD_ICON: &str = "<svg class=\"discord-icon\" viewBox=\"0 0 127.14 96.36\" width=\"18\" height=\"14\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1A105.25,105.25,0,0,0,126.6,80.22h0C129.24,52.84,122.09,29.11,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,46,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,46,96.12,53,91.08,65.69,84.69,65.69Z\"/></svg>";
+/// Official Discord logo button (unmodified Clyde + wordmark lockup) in Light Blurple (`#E0E3FF`)
+/// on Blurple (`#5865F2`), swapping to Blurple on Light Blurple on hover per Discord's brand guide.
+fn discord_logo_button(class: &str, width: u32, height: u32) -> String {
+    format!(
+        "<a class=\"discord-btn {class}\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\">\
+         <span class=\"discord-mark\">\
+         <img class=\"discord-rest\" src=\"/assets/discord-logo-light.svg\" alt=\"Discord\" width=\"{width}\" height=\"{height}\">\
+         <img class=\"discord-hover\" src=\"/assets/discord-logo-blurple.svg\" alt=\"\" width=\"{width}\" height=\"{height}\" aria-hidden=\"true\">\
+         </span></a>"
+    )
+}
+
+/// Official Discord Clyde symbol button (20px minimum height + 1/3-width clearspace) for
+/// emulator headers.
+const DISCORD_SYMBOL_BUTTON: &str = "<a class=\"discord-btn discord-nav\" href=\"https://discord.gg/hC8Cc9KpP\" aria-label=\"Join the emuforge Discord server\" title=\"Join our Discord server\"><span class=\"discord-mark\"><img class=\"discord-rest\" src=\"/assets/discord-symbol-light.svg\" alt=\"Discord\" width=\"27\" height=\"20\"><img class=\"discord-hover\" src=\"/assets/discord-symbol-blurple.svg\" alt=\"\" width=\"27\" height=\"20\" aria-hidden=\"true\"></span></a>";
 
 /// One of emuforge's own pages.
 fn page(title: &str, about: &str, main: &str) -> String {
@@ -341,6 +354,7 @@ fn page(title: &str, about: &str, main: &str) -> String {
 /// One of emuforge's own pages, with a script.
 fn page_with(title: &str, about: &str, main: &str, script: Script) -> String {
     let title = if title == "emuforge" { title.to_owned() } else { format!("{title} | emuforge") };
+    let discord = discord_logo_button("discord-top", 138, 20);
     Shell {
         title: &title,
         about,
@@ -348,7 +362,7 @@ fn page_with(title: &str, about: &str, main: &str, script: Script) -> String {
         header: &format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
              <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav>\
-             <a class=\"discord-btn discord-top\" href=\"{DISCORD_URL}\">{DISCORD_ICON}Discord</a></header>"
+             {discord}</header>"
         ),
         main,
         footer: "",
@@ -414,10 +428,7 @@ impl Page<'_> {
             };
             let _ = write!(links, "<a href=\"{}\"{current}>{}</a>", esc(&to), esc(name));
         }
-        let _ = write!(
-            links,
-            "<a class=\"discord-btn discord-nav\" href=\"{DISCORD_URL}\">{DISCORD_ICON}Discord</a>"
-        );
+        links.push_str(DISCORD_SYMBOL_BUTTON);
         Shell {
             title: self.title,
             about: self.about,
@@ -529,20 +540,21 @@ fn frontend_hero(frontend: &FrontendBuilds) -> String {
     )
 }
 
-/// Community card with a Discord button, shown on the main landing page and each emulator's landing page.
+/// Community card with the official Discord button, shown on the main landing page and each emulator's landing page.
 fn discord_box(id: Option<&str>) -> String {
     let text = match id {
         Some(name) => format!(
-            "Chat about {}, share test results, and follow live build updates on the emuforge Discord.",
+            "Chat about {}, share test results, and follow live build updates on our Discord server.",
             esc(name)
         ),
-        None => "Chat with contributors, share test results, and follow live build updates on the emuforge Discord.".to_owned(),
+        None => "Chat with contributors, share test results, and follow live build updates on our Discord server.".to_owned(),
     };
+    let button = discord_logo_button("discord-btn-lg", 151, 22);
     format!(
         "<section class=\"box community\" id=\"discord\">\n\
-         <div class=\"community-head\"><h2>Join the Discord</h2>\
-         <a class=\"discord-btn\" href=\"{DISCORD_URL}\">{DISCORD_ICON}Join Discord</a></div>\n\
+         <h2>Join our Discord server</h2>\n\
          <p class=\"dim\">{text}</p>\n\
+         {button}\n\
          </section>"
     )
 }
@@ -869,9 +881,9 @@ fn overview(e: &Summary, brand: &Brand, frontend: &FrontendBuilds) -> String {
     let community = discord_box(Some(&s.emulator.id));
     let sidebar = match &brand.wasm {
         Some(wasm) => {
-            format!("<div class=\"side\">{}{}{}</div>", try_browser(e, wasm), start(e), community)
+            format!("<div class=\"side\">{}{}{}</div>", try_browser(e, wasm), community, start(e))
         }
-        None => format!("<div class=\"side\">{}{}</div>", start(e), community),
+        None => format!("<div class=\"side\">{}{}</div>", community, start(e)),
     };
     let _ = write!(
         main,
@@ -1353,22 +1365,27 @@ pub mod tests {
         let e = emulator();
         let fe = FrontendBuilds::default();
         let landing = home(&[(&e, Brand::default())], &fe);
-        assert!(
-            landing
-                .contains(&format!("<a class=\"discord-btn discord-top\" href=\"{DISCORD_URL}\">"))
-        );
         assert!(landing.contains(&format!(
-            "id=\"discord\">\n<div class=\"community-head\"><h2>Join the Discord</h2><a class=\"discord-btn\" href=\"{DISCORD_URL}\">"
+            "<a class=\"discord-btn discord-top\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\">"
+        )));
+        assert!(landing.contains("src=\"/assets/discord-logo-light.svg\""));
+        assert!(landing.contains("src=\"/assets/discord-logo-blurple.svg\""));
+        assert!(landing.contains(&format!(
+            "<a class=\"discord-btn discord-btn-lg\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\">"
         )));
 
         let emu_landing = overview(&e, &Brand::default(), &fe);
-        assert!(
-            emu_landing
-                .contains(&format!("<a class=\"discord-btn discord-nav\" href=\"{DISCORD_URL}\">"))
-        );
         assert!(emu_landing.contains(&format!(
-            "id=\"discord\">\n<div class=\"community-head\"><h2>Join the Discord</h2><a class=\"discord-btn\" href=\"{DISCORD_URL}\">"
+            "<a class=\"discord-btn discord-nav\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\""
+        )));
+        assert!(emu_landing.contains("src=\"/assets/discord-symbol-light.svg\""));
+        assert!(emu_landing.contains(&format!(
+            "<a class=\"discord-btn discord-btn-lg\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\">"
         )));
         assert!(emu_landing.contains("Chat about emu,"));
+        assert!(
+            emu_landing.find("id=\"discord\"").unwrap() < emu_landing.find("id=\"start\"").unwrap(),
+            "Discord card sits above Work on box so it stays above the fold"
+        );
     }
 }
