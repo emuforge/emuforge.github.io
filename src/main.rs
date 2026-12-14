@@ -327,6 +327,12 @@ const ICON: &str = "<link rel=\"icon\" href=\"/assets/emuforge-icon.svg\" type=\
 /// emuforge's logo, for a page that is light or dark as the system is.
 const LOGO: &str = "<picture><source srcset=\"/assets/emuforge-text.svg\" media=\"(prefers-color-scheme: dark)\"><img src=\"/assets/emuforge-text-light.svg\" alt=\"emuforge\" width=\"160\" height=\"40\"></picture>";
 
+/// emuforge's Discord server invite link.
+const DISCORD_URL: &str = "https://discord.gg/hC8Cc9KpP";
+
+/// Discord's Clyde mark, inline so it works under `default-src 'none'` and inherits button text colour.
+const DISCORD_ICON: &str = "<svg class=\"discord-icon\" viewBox=\"0 0 127.14 96.36\" width=\"18\" height=\"14\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1A105.25,105.25,0,0,0,126.6,80.22h0C129.24,52.84,122.09,29.11,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,46,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,46,96.12,53,91.08,65.69,84.69,65.69Z\"/></svg>";
+
 /// One of emuforge's own pages.
 fn page(title: &str, about: &str, main: &str) -> String {
     page_with(title, about, main, Script::None)
@@ -341,7 +347,8 @@ fn page_with(title: &str, about: &str, main: &str, script: Script) -> String {
         head: ICON,
         header: &format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
-             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav></header>"
+             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav>\
+             <a class=\"discord-btn discord-top\" href=\"{DISCORD_URL}\">{DISCORD_ICON}Discord</a></header>"
         ),
         main,
         footer: "",
@@ -407,6 +414,10 @@ impl Page<'_> {
             };
             let _ = write!(links, "<a href=\"{}\"{current}>{}</a>", esc(&to), esc(name));
         }
+        let _ = write!(
+            links,
+            "<a class=\"discord-btn discord-nav\" href=\"{DISCORD_URL}\">{DISCORD_ICON}Discord</a>"
+        );
         Shell {
             title: self.title,
             about: self.about,
@@ -518,9 +529,28 @@ fn frontend_hero(frontend: &FrontendBuilds) -> String {
     )
 }
 
+/// Community card with a Discord button, shown on the main landing page and each emulator's landing page.
+fn discord_box(id: Option<&str>) -> String {
+    let text = match id {
+        Some(name) => format!(
+            "Chat about {}, share test results, and follow live build updates on the emuforge Discord.",
+            esc(name)
+        ),
+        None => "Chat with contributors, share test results, and follow live build updates on the emuforge Discord.".to_owned(),
+    };
+    format!(
+        "<section class=\"box community\" id=\"discord\">\n\
+         <div class=\"community-head\"><h2>Join the Discord</h2>\
+         <a class=\"discord-btn\" href=\"{DISCORD_URL}\">{DISCORD_ICON}Join Discord</a></div>\n\
+         <p class=\"dim\">{text}</p>\n\
+         </section>"
+    )
+}
+
 /// The top of the first page: what emuforge is, the frontend download CTA, and how to contribute.
 fn intro(frontend: &FrontendBuilds) -> String {
     let hero = frontend_hero(frontend);
+    let community = discord_box(None);
     format!(
         r#"<div class="intro"><div>
 <h1>Emulators built and maintained with agents</h1>
@@ -530,6 +560,7 @@ fn intro(frontend: &FrontendBuilds) -> String {
 <ul class="points">
 {POINTS}</ul>
 </div>
+<div class="side">
 <section class="box" id="start">
 <h2>Contribute with your agent</h2>
 {CLONE}<p>Then ask it anything about emuforge, or say what to work on:</p>
@@ -541,7 +572,9 @@ fn intro(frontend: &FrontendBuilds) -> String {
 <li>Fix what stops the most games.
 <li>Start an emulator for another console.
 </ul>
-{DOCTOR}</section></div>
+{DOCTOR}</section>
+{community}
+</div></div>
 "#
     )
 }
@@ -833,9 +866,12 @@ fn overview(e: &Summary, brand: &Brand, frontend: &FrontendBuilds) -> String {
     let article = words.map_or("", |page| &page.html);
     let article =
         if article.is_empty() { String::new() } else { format!("<article>{article}</article>") };
+    let community = discord_box(Some(&s.emulator.id));
     let sidebar = match &brand.wasm {
-        Some(wasm) => format!("<div class=\"side\">{}{}</div>", try_browser(e, wasm), start(e)),
-        None => start(e),
+        Some(wasm) => {
+            format!("<div class=\"side\">{}{}{}</div>", try_browser(e, wasm), start(e), community)
+        }
+        None => format!("<div class=\"side\">{}{}</div>", start(e), community),
     };
     let _ = write!(
         main,
@@ -1310,5 +1346,29 @@ pub mod tests {
         let html_one = home(&[], &FrontendBuilds::of(&one));
         assert!(html_one.contains("id=\"dl-frontend-stable\""));
         assert!(html_one.contains("id=\"dl-frontend-nightly\""));
+    }
+
+    #[test]
+    fn landing_and_emulator_landings_show_discord_button() {
+        let e = emulator();
+        let fe = FrontendBuilds::default();
+        let landing = home(&[(&e, Brand::default())], &fe);
+        assert!(
+            landing
+                .contains(&format!("<a class=\"discord-btn discord-top\" href=\"{DISCORD_URL}\">"))
+        );
+        assert!(landing.contains(&format!(
+            "id=\"discord\">\n<div class=\"community-head\"><h2>Join the Discord</h2><a class=\"discord-btn\" href=\"{DISCORD_URL}\">"
+        )));
+
+        let emu_landing = overview(&e, &Brand::default(), &fe);
+        assert!(
+            emu_landing
+                .contains(&format!("<a class=\"discord-btn discord-nav\" href=\"{DISCORD_URL}\">"))
+        );
+        assert!(emu_landing.contains(&format!(
+            "id=\"discord\">\n<div class=\"community-head\"><h2>Join the Discord</h2><a class=\"discord-btn\" href=\"{DISCORD_URL}\">"
+        )));
+        assert!(emu_landing.contains("Chat about emu,"));
     }
 }
