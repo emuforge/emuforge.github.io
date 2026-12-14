@@ -342,10 +342,6 @@ fn discord_logo_button(class: &str, width: u32, height: u32) -> String {
     )
 }
 
-/// Official Discord Clyde symbol button (20px minimum height + 1/3-width clearspace) for
-/// emulator headers.
-const DISCORD_SYMBOL_BUTTON: &str = "<a class=\"discord-btn discord-nav\" href=\"https://discord.gg/hC8Cc9KpP\" aria-label=\"Join the emuforge Discord server\" title=\"Join our Discord server\"><span class=\"discord-mark\"><img class=\"discord-rest\" src=\"/assets/discord-symbol-light.svg\" alt=\"Discord\" width=\"27\" height=\"20\"><img class=\"discord-hover\" src=\"/assets/discord-symbol-blurple.svg\" alt=\"\" width=\"27\" height=\"20\" aria-hidden=\"true\"></span></a>";
-
 /// One of emuforge's own pages.
 fn page(title: &str, about: &str, main: &str) -> String {
     page_with(title, about, main, Script::None)
@@ -354,15 +350,13 @@ fn page(title: &str, about: &str, main: &str) -> String {
 /// One of emuforge's own pages, with a script.
 fn page_with(title: &str, about: &str, main: &str, script: Script) -> String {
     let title = if title == "emuforge" { title.to_owned() } else { format!("{title} | emuforge") };
-    let discord = discord_logo_button("discord-top", 138, 20);
     Shell {
         title: &title,
         about,
         head: ICON,
         header: &format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
-             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav>\
-             {discord}</header>"
+             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav></header>"
         ),
         main,
         footer: "",
@@ -428,7 +422,6 @@ impl Page<'_> {
             };
             let _ = write!(links, "<a href=\"{}\"{current}>{}</a>", esc(&to), esc(name));
         }
-        links.push_str(DISCORD_SYMBOL_BUTTON);
         Shell {
             title: self.title,
             about: self.about,
@@ -881,9 +874,9 @@ fn overview(e: &Summary, brand: &Brand, frontend: &FrontendBuilds) -> String {
     let community = discord_box(Some(&s.emulator.id));
     let sidebar = match &brand.wasm {
         Some(wasm) => {
-            format!("<div class=\"side\">{}{}{}</div>", try_browser(e, wasm), community, start(e))
+            format!("<div class=\"side\">{}{}{}</div>", try_browser(e, wasm), start(e), community)
         }
-        None => format!("<div class=\"side\">{}{}</div>", community, start(e)),
+        None => format!("<div class=\"side\">{}{}</div>", start(e), community),
     };
     let _ = write!(
         main,
@@ -1365,27 +1358,23 @@ pub mod tests {
         let e = emulator();
         let fe = FrontendBuilds::default();
         let landing = home(&[(&e, Brand::default())], &fe);
-        assert!(landing.contains(&format!(
-            "<a class=\"discord-btn discord-top\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\">"
-        )));
+        assert!(!header(&landing).contains(DISCORD_URL));
         assert!(landing.contains("src=\"/assets/discord-logo-light.svg\""));
         assert!(landing.contains("src=\"/assets/discord-logo-blurple.svg\""));
         assert!(landing.contains(&format!(
             "<a class=\"discord-btn discord-btn-lg\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\">"
         )));
+        assert!(landing.find("id=\"start\"").unwrap() < landing.find("id=\"discord\"").unwrap());
 
         let emu_landing = overview(&e, &Brand::default(), &fe);
-        assert!(emu_landing.contains(&format!(
-            "<a class=\"discord-btn discord-nav\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\""
-        )));
-        assert!(emu_landing.contains("src=\"/assets/discord-symbol-light.svg\""));
+        assert!(!header(&emu_landing).contains(DISCORD_URL));
         assert!(emu_landing.contains(&format!(
             "<a class=\"discord-btn discord-btn-lg\" href=\"{DISCORD_URL}\" aria-label=\"Join the emuforge Discord server\">"
         )));
         assert!(emu_landing.contains("Chat about emu,"));
         assert!(
-            emu_landing.find("id=\"discord\"").unwrap() < emu_landing.find("id=\"start\"").unwrap(),
-            "Discord card sits above Work on box so it stays above the fold"
+            emu_landing.find("id=\"start\"").unwrap() < emu_landing.find("id=\"discord\"").unwrap(),
+            "Discord card sits below Work on box just like the landing page"
         );
     }
 }
