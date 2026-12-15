@@ -16,6 +16,7 @@
 
 mod builds;
 mod docs;
+mod frontend;
 mod play;
 
 use std::fmt::Write as _;
@@ -169,11 +170,30 @@ fn build(
     docs: &Path,
     out: &Path,
 ) -> Result<usize, String> {
-    let frontend = FrontendBuilds::of(builds);
+    let frontend_builds = FrontendBuilds::of(builds);
     let brands: Vec<(&Summary, Brand)> =
         all.iter().map(|e| (e, Brand::of(e, builds, logos, docs, out))).collect();
-    let mut pages =
-        vec![(String::new(), home(&brands, &frontend)), ("play/".to_owned(), play_all(all))];
+    let fe_showcase = frontend::Showcase::load(docs);
+    let fe_docs = frontend::load_docs(docs, &frontend_builds.source);
+    let mut pages = vec![
+        (String::new(), home(&brands, &frontend_builds)),
+        ("play/".to_owned(), play_all(all)),
+        (
+            "frontend/".to_owned(),
+            frontend::landing(&brands, &frontend_builds, fe_showcase.as_ref(), fe_docs.is_some()),
+        ),
+    ];
+    if let Some(sc) = &fe_showcase {
+        sc.write(docs, out)?;
+        pages.push((
+            "frontend/themes/".to_owned(),
+            frontend::themes_page(sc, &frontend_builds.source, fe_docs.is_some()),
+        ));
+    }
+    if let Some(made) = &fe_docs {
+        made.write_at(frontend::DIR_NAME, frontend::DOCS_BASE, docs, out)?;
+        pages.extend(made.frontend_pages(&frontend_builds.source, fe_showcase.is_some()));
+    }
     for (e, brand) in &brands {
         let id = &e.emulator.id;
         if let Some(look) = &brand.look {
@@ -185,7 +205,7 @@ fn build(
             pages.extend(made.pages(e, brand));
         }
         let base = format!("emulators/{id}/");
-        pages.push((base.clone(), overview(e, brand, &frontend)));
+        pages.push((base.clone(), overview(e, brand, &frontend_builds)));
         pages.push((format!("{base}compatibility/"), list(e, brand)));
         pages.push((format!("{base}compatibility/problems/"), problems(e, brand)));
         pages.push((format!("{base}play/"), play_one(e, brand)));
@@ -237,10 +257,14 @@ fn query(text: &str) -> String {
 
 /// The script that a page has.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Script {
+pub enum Script {
     None,
     /// Homepage: compatibility counts (`assets/compat.js`) and frontend hero download picker (`assets/downloads.js`).
     Home,
+    /// Frontend landing page: compatibility counts, downloads, and interactive showcase/lightbox.
+    Frontend,
+    /// Frontend themes & features gallery: interactive Dark/Light toggle and full-res lightbox.
+    Themes,
     /// Fills in what games do from the hub's API (`assets/compat.js`), with the site's words for it.
     Compat,
     /// An emulator's overview page: compatibility facts (`assets/compat.js`), the download picker
@@ -285,6 +309,17 @@ impl Shell<'_> {
                     compat_words()
                 ),
                 "script-src 'self'; connect-src 'self';",
+            ),
+            Script::Frontend => (
+                format!(
+                    "<script type=\"application/json\" id=\"compat-words\">{}</script>\n<script src=\"/assets/compat.js\" defer></script>\n<script src=\"/assets/downloads.js\" defer></script>\n<script src=\"/assets/showcase.js\" defer></script>\n",
+                    compat_words()
+                ),
+                "script-src 'self'; connect-src 'self';",
+            ),
+            Script::Themes => (
+                "<script src=\"/assets/showcase.js\" defer></script>\n".to_owned(),
+                "script-src 'self';",
             ),
             Script::Compat => (
                 format!(
@@ -356,7 +391,7 @@ fn page_with(title: &str, about: &str, main: &str, script: Script) -> String {
         head: ICON,
         header: &format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
-             <nav aria-label=\"Site\"><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav></header>"
+             <nav aria-label=\"Site\"><a href=\"/frontend/\">Frontend</a><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav></header>"
         ),
         main,
         footer: "",
@@ -500,8 +535,20 @@ fn frontend_hero_channel(
     )
 }
 
-/// Primary frontend hero download box on the homepage with both Stable and Nightly dropdowns.
-fn frontend_hero(frontend: &FrontendBuilds) -> String {
+/// Primary frontend hero download box with both Stable and Nightly dropdowns.
+/// When `with_explore_links` is true (on the main `/` homepage), includes quick links to `/frontend/`,
+/// `/frontend/themes/`, and `/frontend/docs/`.
+pub fn frontend_hero_box(frontend: &FrontendBuilds, with_explore_links: bool) -> String {
+    let explore = if with_explore_links {
+        "<p class=\"dl-explore\"><a href=\"/frontend/\">About the app</a> · <a href=\"/frontend/themes/\">Themes &amp; screenshots</a> · <a href=\"/frontend/docs/\">Documentation</a></p>"
+    } else {
+        ""
+    };
+    let foot = if with_explore_links {
+        "<p class=\"dl-foot dim\">Standalone emulators and RetroArch cores are on each emulator's page below.</p>"
+    } else {
+        "<p class=\"dl-foot dim\">Need a standalone core or RetroArch binary instead? Pick any system below.</p>"
+    };
     let Some((stable, nightly)) = frontend.channels() else {
         let url = format!("https://github.com/{}/releases", esc(&frontend.source));
         return format!(
@@ -509,6 +556,7 @@ fn frontend_hero(frontend: &FrontendBuilds) -> String {
              <div class=\"dl-head\"><h2>Download emuforge</h2><span class=\"dl-meta\">All-in-one app</span></div>\
              <p class=\"dim\">One slim app for every emuforge emulator. Point it at your ROM collection and it automatically downloads and updates fast Rust cores for your games.</p>\
              <div class=\"dl-row\"><a class=\"dl-btn main\" href=\"{url}\">Download on GitHub</a></div>\
+             {explore}\
              </section>"
         );
     };
@@ -527,10 +575,15 @@ fn frontend_hero(frontend: &FrontendBuilds) -> String {
          <div class=\"dl-head\"><h2>Download emuforge</h2><span class=\"dl-meta\">All-in-one app</span></div>\
          <p class=\"dim\">One slim app for every emuforge emulator. Point it at your ROM collection and it automatically downloads and updates fast Rust cores for your games.</p>\
          <div class=\"dl-channels\">{stable_row}{nightly_row}</div>\
-         <p class=\"dl-foot dim\">Standalone emulators and RetroArch cores are on each emulator's page below.</p>\
+         {explore}\
+         {foot}\
          <noscript><p class=\"dim\">Without JavaScript, Download opens all files on GitHub.</p></noscript>\
          </section>"
     )
+}
+
+fn frontend_hero(frontend: &FrontendBuilds) -> String {
+    frontend_hero_box(frontend, true)
 }
 
 /// Community card with the official Discord button, shown on the main landing page and each emulator's landing page.
