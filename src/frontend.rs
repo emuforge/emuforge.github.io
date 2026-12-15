@@ -265,6 +265,53 @@ fn render_shot(shot: &Shot, eager: bool, extra_class: &str) -> String {
     )
 }
 
+/// Renders the pluggable `#features` section grouped by optional `category` (in first-seen order),
+/// shown on `/frontend/` right below Included Themes and above Supported Systems.
+fn render_features_section(features: &[Shot]) -> String {
+    if features.is_empty() {
+        return String::new();
+    }
+    let mut html = String::from(
+        "<section class=\"fe-section\" id=\"features\" aria-labelledby=\"h-features\">\
+         <div class=\"fe-sec-head\"><div><h2 id=\"h-features\" class=\"part\">Features &amp; capabilities</h2>\
+         <p class=\"dim\">Shared across every theme, from console-themed touch bezels and per-platform controller profiles to visual savestates. New features like CRT shaders and bezels plug straight in as they ship.</p></div></div>",
+    );
+    let mut groups: Vec<(Option<&str>, Vec<&Shot>)> = Vec::new();
+    for shot in features {
+        let cat = shot.category.as_deref();
+        if let Some((_, list)) = groups.iter_mut().find(|(c, _)| *c == cat) {
+            list.push(shot);
+        } else {
+            groups.push((cat, vec![shot]));
+        }
+    }
+    let show_headings = groups.iter().any(|(c, _)| c.is_some());
+    for (cat, shots) in groups {
+        if show_headings {
+            let heading = cat.unwrap_or("More features");
+            let _ = write!(html, "<h3 class=\"fe-feat-cat\">{}</h3>", esc(heading));
+        }
+        let desktop: Vec<&Shot> = shots.iter().copied().filter(|s| s.kind == "desktop").collect();
+        let mobile: Vec<&Shot> = shots.iter().copied().filter(|s| s.kind != "desktop").collect();
+        if !mobile.is_empty() {
+            html.push_str("<div class=\"shot-mobile-row\">");
+            for shot in mobile {
+                html.push_str(&render_shot(shot, false, ""));
+            }
+            html.push_str("</div>");
+        }
+        if !desktop.is_empty() {
+            html.push_str("<div class=\"shot-grid\">");
+            for shot in desktop {
+                html.push_str(&render_shot(shot, false, ""));
+            }
+            html.push_str("</div>");
+        }
+    }
+    html.push_str("</section>");
+    html
+}
+
 /// Renders the `/frontend/` landing page.
 pub fn landing(
     all: &[(&Summary, Brand)],
@@ -335,9 +382,9 @@ pub fn landing(
             "<section class=\"fe-section\" aria-labelledby=\"fe-themes-h\">\
              <div class=\"fe-sec-head\"><div><h2 id=\"fe-themes-h\" class=\"part\">Included themes</h2>\
              <p class=\"dim\">Every theme adapts to Dark and Light polarity, scales across desktop, couch, and mobile, and ships its own in-game pause menu. People and their agents are welcome to design and add new themes.</p></div>\
-             <a class=\"fe-btn\" href=\"/frontend/themes/\">View full gallery ({} views)</a></div>\
+             <a class=\"fe-btn\" href=\"/frontend/themes/\">View all theme screens ({} views)</a></div>\
              <div class=\"fe-theme-strip\">",
-            sc.themes.iter().map(|t| t.shots.len()).sum::<usize>() + sc.features.len(),
+            sc.themes.iter().map(|t| t.shots.len()).sum::<usize>(),
         );
         for theme in &sc.themes {
             let lead =
@@ -362,6 +409,11 @@ pub fn landing(
             );
         }
         main.push_str("</div></section>");
+    }
+
+    // Shared pluggable features & capabilities (below themes, above supported systems)
+    if let Some(sc) = showcase {
+        main.push_str(&render_features_section(&sc.features));
     }
 
     // Live supported systems matrix (generated directly from emulators.json)
@@ -424,9 +476,6 @@ pub fn themes_page(showcase: &Showcase, source: &str, has_docs: bool) -> String 
     for theme in &showcase.themes {
         let _ = write!(jump, "<a href=\"#{}\">{}</a>", esc(&theme.id), esc(&theme.name));
     }
-    if !showcase.features.is_empty() {
-        jump.push_str("<a href=\"#features\">Key features</a>");
-    }
 
     let mut main = format!(
         "<section class=\"fe-gallery-head\">\
@@ -481,58 +530,10 @@ pub fn themes_page(showcase: &Showcase, source: &str, has_docs: bool) -> String 
         main.push_str("</section>");
     }
 
-    if !showcase.features.is_empty() {
-        main.push_str(
-            "<section class=\"fe-theme-sec\" id=\"features\" aria-labelledby=\"h-features\">\
-             <div class=\"fe-theme-sec-head\">\
-             <div><h2 id=\"h-features\">Features &amp; capabilities</h2>\
-             <p class=\"fe-tagline\">Shared across every theme, and designed to grow</p></div>\
-             <p class=\"dim fe-theme-desc\">Core capabilities built into the frontend today, from bezelled mobile touch controls and live console SVG controller diagrams to visual savestates. As new features such as CRT shaders and bezels land, they plug straight into this gallery automatically.</p>\
-             </div>",
-        );
-        // Group features by optional `category` (in first-seen order) so new categories
-        // like "Shaders & Bezels" append cleanly without changing site code.
-        let mut groups: Vec<(Option<&str>, Vec<&Shot>)> = Vec::new();
-        for shot in &showcase.features {
-            let cat = shot.category.as_deref();
-            if let Some((_, list)) = groups.iter_mut().find(|(c, _)| *c == cat) {
-                list.push(shot);
-            } else {
-                groups.push((cat, vec![shot]));
-            }
-        }
-        let show_headings = groups.iter().any(|(c, _)| c.is_some());
-        for (cat, shots) in groups {
-            if show_headings {
-                let heading = cat.unwrap_or("More features");
-                let _ = write!(main, "<h3 class=\"fe-feat-cat\">{}</h3>", esc(heading));
-            }
-            let desktop: Vec<&Shot> =
-                shots.iter().copied().filter(|s| s.kind == "desktop").collect();
-            let mobile: Vec<&Shot> =
-                shots.iter().copied().filter(|s| s.kind != "desktop").collect();
-            if !mobile.is_empty() {
-                main.push_str("<div class=\"shot-mobile-row\">");
-                for shot in mobile {
-                    main.push_str(&render_shot(shot, false, ""));
-                }
-                main.push_str("</div>");
-            }
-            if !desktop.is_empty() {
-                main.push_str("<div class=\"shot-grid\">");
-                for shot in desktop {
-                    main.push_str(&render_shot(shot, false, ""));
-                }
-                main.push_str("</div>");
-            }
-        }
-        main.push_str("</section>");
-    }
-
     FrontendPage {
         here: "/frontend/themes/",
         title: "Themes & Gallery | emuforge app",
-        about: "Visual showcase of all emuforge app themes (DECK, KART, FOLIO, FORGE-01), mobile layouts, in-game pause menus, and core features in Dark and Light modes.",
+        about: "Visual showcase of all emuforge app themes (DECK, KART, FOLIO, FORGE-01), mobile portrait and landscape layouts, and in-game pause menus in Dark and Light modes.",
         script: Script::Themes,
         source,
         has_showcase: true,
@@ -657,6 +658,10 @@ mod tests {
         assert!(home_html.contains("/frontend/themes/"));
         assert!(home_html.contains("/frontend/docs/integrating/"));
         assert!(home_html.contains("data-tested=\"emu\""));
+        assert!(home_html.contains("id=\"features\""));
+        assert!(
+            home_html.find("id=\"features\"").unwrap() < home_html.find("id=\"systems\"").unwrap()
+        );
         assert!(home_html.contains("data-shot-toggle"));
         assert!(home_html.contains("data-lightbox"));
         assert!(home_html.contains("/assets/showcase.js"));
@@ -665,7 +670,7 @@ mod tests {
 
         let themes_html = themes_page(&sc, &fe.source, true);
         assert!(themes_html.contains("id=\"deck\""));
-        assert!(themes_html.contains("id=\"features\""));
+        assert!(!themes_html.contains("id=\"features\""));
         assert!(themes_html.contains("shot-mobile"));
         assert!(themes_html.contains("data-global-mode=\"light\""));
         assert!(themes_html.contains("deck-carousel-light.webp"));
