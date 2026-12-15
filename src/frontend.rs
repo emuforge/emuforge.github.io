@@ -270,14 +270,12 @@ pub fn landing(
 ) -> String {
     let has_showcase = showcase.is_some();
     let dl = frontend_hero_box(frontend, false);
-    let theme_count = showcase.map_or(4, |s| s.themes.len());
     let sys_count = all.len();
 
     let mut actions = String::new();
     if has_showcase {
-        let _ = write!(
-            actions,
-            "<a class=\"fe-btn fe-btn-main\" href=\"/frontend/themes/\">Explore {theme_count} themes</a>"
+        actions.push_str(
+            "<a class=\"fe-btn fe-btn-main\" href=\"/frontend/themes/\">Explore the themes</a>",
         );
     }
     if has_docs {
@@ -293,7 +291,7 @@ pub fn landing(
          <p class=\"fe-eyebrow\">All-in-one Rust app · {sys_count} supported systems</p>\
          <h1>One lean app for every emuforge emulator</h1>\
          <p class=\"lead\">Point emuforge at your ROM folder and play. It automatically fetches verified Rust cores, organizes your library with artwork and metadata, and runs across desktop, couch, handheld, and mobile layouts.</p>\
-         <p class=\"dim\">Built in native Rust with GPU rendering and a software fallback, emuforge sips CPU while running and doubles as the reference frontend for integrators building on the <code>forge-c</code> core ABI.</p>\
+         <p class=\"dim\">Built and maintained by people and their AI agents in native Rust, emuforge treats performance and resource usage as first-class priorities and doubles as the reference frontend for integrators building on the <code>forge-c</code> core ABI. Contributors and their agents are always welcome to add new themes or features.</p>\
          <div class=\"fe-actions\">{actions}</div>\
          </div>\
          <div class=\"fe-hero-dl\">{dl}</div>\
@@ -317,8 +315,8 @@ pub fn landing(
          <div class=\"fe-pillars\">\
          <div class=\"fe-pillar\"><h3>Automatic core management</h3><p>Detects your games by console folder or extension, downloads the matching <code>forge-c</code> core from GitHub Releases, verifies <code>SHA256SUMS</code>, and keeps cores updated without manual setup.</p></div>\
          <div class=\"fe-pillar\"><h3>Distinct themes, desktop to mobile</h3><p>Switch live between purpose-built shells (DECK, KART, FOLIO, and FORGE-01), Dark and Light polarity, 21 official emulator color palettes, and touch-ready Mobile Mode.</p></div>\
-         <div class=\"fe-pillar\"><h3>Near-zero idle CPU</h3><p>Native Rust UI accelerated over Vulkan, Metal, or DirectX 12 with an explicit <code>--cpu</code> software mode, event-driven redraws, debounced asset fades, and fast startup on large libraries.</p></div>\
-         <div class=\"fe-pillar\"><h3>Gamepad-first and visual controls</h3><p>Full 4-way gamepad navigation across every screen, up to four player ports with per-game profiles, touch controls, and live console SVG diagrams shipped directly by each core.</p></div>\
+         <div class=\"fe-pillar\"><h3>As lean as our emulators</h3><p>We value performance and modest resource usage just as much in the frontend as in our cores. Native Rust UI accelerated over Vulkan, Metal, or DirectX 12 (plus a <code>--cpu</code> software mode), event-driven redraws, fast cold starts on large libraries, and near-zero idle CPU.</p></div>\
+         <div class=\"fe-pillar\"><h3>Works with any input</h3><p>Designed from the ground up for gamepad, touch/mobile, mouse, and keyboard alike, enforced by strict automated testing and layout adherence across all four input methods, plus per-port profiles and live console SVG controller diagrams shipped by each core.</p></div>\
          <div class=\"fe-pillar\"><h3>Visual savestates and portable saves</h3><p>Ten visual savestate slots per game with captured thumbnails, automatic battery-save backups before loading, and standard <code>.srm</code>/<code>.sav</code> files shared cleanly with RetroArch.</p></div>\
          <div class=\"fe-pillar\"><h3>Reference integrator for forge-c</h3><p>Every subsystem in this app is open source and documented as a practical example for other frontend authors who want to load emuforge cores directly with zero glue overhead.</p></div>\
          </div></section>",
@@ -331,11 +329,10 @@ pub fn landing(
         let _ = write!(
             main,
             "<section class=\"fe-section\" aria-labelledby=\"fe-themes-h\">\
-             <div class=\"fe-sec-head\"><div><h2 id=\"fe-themes-h\" class=\"part\">{} included themes</h2>\
-             <p class=\"dim\">Every theme adapts to Dark and Light polarity, scales across desktop, couch, and mobile, and ships its own in-game pause menu.</p></div>\
+             <div class=\"fe-sec-head\"><div><h2 id=\"fe-themes-h\" class=\"part\">Included themes</h2>\
+             <p class=\"dim\">Every theme adapts to Dark and Light polarity, scales across desktop, couch, and mobile, and ships its own in-game pause menu. People and their agents are welcome to design and add new themes.</p></div>\
              <a class=\"fe-btn\" href=\"/frontend/themes/\">View full gallery ({} views)</a></div>\
              <div class=\"fe-theme-strip\">",
-            sc.themes.len(),
             sc.themes.iter().map(|t| t.shots.len()).sum::<usize>() + sc.features.len(),
         );
         for theme in &sc.themes {
@@ -386,21 +383,21 @@ pub fn landing(
     }
     main.push_str("</ul></section>");
 
-    // Reference integrator callout
+    // Reference integrator and agentic contribution callout
     let doc_links = if has_docs {
         "<div class=\"fe-actions\">\
          <a class=\"fe-btn fe-btn-main\" href=\"/frontend/docs/integrating/\">Frontend Integrator Guide</a>\
          <a class=\"fe-btn\" href=\"/frontend/docs/architecture/\">Architecture &amp; Performance</a>\
-         <a class=\"fe-btn\" href=\"/frontend/docs/using/\">User Quick Start</a>\
+         <a class=\"fe-btn\" href=\"/#start\">Contribute with your agent</a>\
          </div>"
     } else {
-        ""
+        "<div class=\"fe-actions\"><a class=\"fe-btn\" href=\"/#start\">Contribute with your agent</a></div>"
     };
     let _ = write!(
         main,
         "<section class=\"box fe-integrator\" aria-labelledby=\"fe-int-h\">\
-         <h2 id=\"fe-int-h\">Building your own frontend on emuforge cores?</h2>\
-         <p>The emuforge app is designed as a working reference implementation of the <code>forge-c</code> v0.2 ABI. Study how it discovers and loads dynamic core libraries, drives low-latency audio/video pacing, renders core-provided SVG controller diagrams, and keeps saves portable across frontends.</p>\
+         <h2 id=\"fe-int-h\">Build with your agent, or build your own frontend</h2>\
+         <p>Like every emuforge emulator, this app is developed collaboratively by people and their AI agents. Clone the harness to add new themes, layouts, or features verified by our headless <code>--agent</code> UI test suite, or use the codebase as a working reference implementation of the <code>forge-c</code> v0.2 ABI for your own frontend.</p>\
          {doc_links}\
          </section>"
     );
@@ -432,7 +429,7 @@ pub fn themes_page(showcase: &Showcase, source: &str, has_docs: bool) -> String 
          <div>\
          <h1>Themes &amp; Interface Gallery</h1>\
          <p class=\"lead\">Every screenshot below is captured directly from the emuforge app in both Dark and Light polarity.</p>\
-         <p class=\"dim\">Hover any image to flip it between Dark and Light using the corner toggle, or click any image to open the full-resolution inspector.</p>\
+         <p class=\"dim\">Hover any image to flip it between Dark and Light using the corner toggle, or click any image to open the full-resolution inspector. Built with our agentic workflow: people and their agents are welcome to <a href=\"/#start\">propose and build new themes</a>.</p>\
          </div>\
          <div class=\"fe-gallery-tools\">\
          <nav class=\"fe-jump\" aria-label=\"Jump to theme\">{jump}</nav>\
