@@ -29,15 +29,16 @@ while IFS=$'\t' read -r id source; do
   fi
 done <<< "$list"
 
-# Also fetch the emuforge frontend repository's docs and pre-captured showcase assets
-# into DOCS/_frontend/{docs,showcase,commit}. Missing docs/showcase is non-fatal so
-# the site builds cleanly before the first frontend docs/showcase commit lands.
+# Also fetch the emuforge frontend repository's docs (from git) and showcase
+# screenshots (from the latest stable release asset `emuforge-showcase.tar.gz`)
+# into DOCS/_frontend/{docs,showcase,commit}. Missing docs/showcase is non-fatal
+# so the site builds cleanly before the first stable showcase release lands.
 fe_source=${FRONTEND_REPO:-emuforge/frontend}
 fe_repo=$work/_frontend
 fe_to=$out/_frontend
 if git clone -q --depth 1 --filter=blob:none --no-checkout -c core.symlinks=false \
   "https://github.com/$fe_source" "$fe_repo" < /dev/null; then
-  git -C "$fe_repo" sparse-checkout set --no-cone '/docs/' '/showcase/' < /dev/null
+  git -C "$fe_repo" sparse-checkout set --no-cone '/docs/' < /dev/null
   git -C "$fe_repo" checkout -q < /dev/null
   rm -rf "$fe_to"
   mkdir -p "$fe_to"
@@ -48,11 +49,19 @@ if git clone -q --depth 1 --filter=blob:none --no-checkout -c core.symlinks=fals
   else
     echo "_frontend: no docs/SUMMARY.md"
   fi
-  if [[ -f $fe_repo/showcase/manifest.json ]]; then
-    mv "$fe_repo/showcase" "$fe_to/showcase"
-    echo "_frontend: showcase manifest at $(cat "$fe_to/commit")"
+  if [[ -n ${FRONTEND_SHOWCASE_DIR:-} && -f ${FRONTEND_SHOWCASE_DIR}/manifest.json ]]; then
+    cp -r "$FRONTEND_SHOWCASE_DIR" "$fe_to/showcase"
+    echo "_frontend: showcase from local $FRONTEND_SHOWCASE_DIR"
   else
-    echo "_frontend: no showcase/manifest.json"
+    showcase_tgz=$work/emuforge-showcase.tar.gz
+    showcase_url="https://github.com/$fe_source/releases/latest/download/emuforge-showcase.tar.gz"
+    if curl -fsSL --proto '=https' --retry 3 -o "$showcase_tgz" "$showcase_url"; then
+      mkdir -p "$fe_to/showcase"
+      tar -xzf "$showcase_tgz" -C "$fe_to/showcase"
+      echo "_frontend: showcase from stable release asset"
+    else
+      echo "_frontend: no emuforge-showcase.tar.gz on latest stable release yet"
+    fi
   fi
 else
   echo "_frontend: failed to clone $fe_source (continuing without frontend docs/showcase)" >&2

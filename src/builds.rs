@@ -151,6 +151,7 @@ fn is_hidden_asset(file: &str) -> bool {
         || file.ends_with(".asc")
         || file.ends_with("-linux-lab.tar.gz")
         || file.ends_with("-linux-musl-lab.tar.gz")
+        || file.ends_with("-showcase.tar.gz")
 }
 
 fn classify(file: &str, source: &str, tag: &str, is_frontend: bool) -> Option<Download> {
@@ -494,7 +495,10 @@ mod tests {
         let fe = Build::of(&serde_json::json!({
             "tag": "abc1234",
             "date": "2026-12-13",
-            "files": ["emuforge-abc1234-arm64-ios.ipa"]
+            "files": [
+                "emuforge-abc1234-arm64-ios.ipa",
+                "emuforge-showcase.tar.gz"
+            ]
         }))
         .unwrap();
         let fe_items = fe.downloads("emuforge/frontend", true);
