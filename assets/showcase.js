@@ -165,6 +165,7 @@
     stageImg.src = shotImageForMode({ dark, light }, activeMode);
     stageImg.alt = title + (caption ? ": " + caption : "");
     stage.classList.toggle("lb-mobile", kind === "mobile");
+    stage.classList.toggle("lb-mobile-landscape", kind === "mobile-landscape");
     titleEl.textContent = title;
     captionEl.textContent = caption;
     counterEl.textContent =

@@ -28,6 +28,7 @@ pub const DIR_NAME: &str = "_frontend";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shot {
     pub id: String,
+    pub category: Option<String>,
     pub title: String,
     pub caption: String,
     pub kind: String,
@@ -85,17 +86,20 @@ fn safe_slug(id: &str) -> Option<String> {
 
 fn parse_shot(v: &Value) -> Option<Shot> {
     let id = safe_slug(v["id"].as_str()?)?;
+    let category =
+        v["category"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
     let title = v["title"].as_str()?.trim().to_owned();
     let caption = v["caption"].as_str().unwrap_or("").trim().to_owned();
     let kind = match v["kind"].as_str() {
         Some("mobile") => "mobile".to_owned(),
+        Some("mobile-landscape") => "mobile-landscape".to_owned(),
         _ => "desktop".to_owned(),
     };
     let dark = safe_asset_name(v["dark"].as_str()?)?;
     let light = safe_asset_name(v["light"].as_str()?)?;
     let width = u32::try_from(v["width"].as_u64().unwrap_or(1280)).unwrap_or(1280);
     let height = u32::try_from(v["height"].as_u64().unwrap_or(720)).unwrap_or(720);
-    Some(Shot { id, title, caption, kind, dark, light, width, height })
+    Some(Shot { id, category, title, caption, kind, dark, light, width, height })
 }
 
 impl Showcase {
@@ -446,8 +450,9 @@ pub fn themes_page(showcase: &Showcase, source: &str, has_docs: bool) -> String 
         let tname = esc(&theme.name);
         let tagline = esc(&theme.tagline);
         let desc = esc(&theme.description);
-        let desktop_shots: Vec<&Shot> = theme.shots.iter().filter(|s| s.kind != "mobile").collect();
-        let mobile_shots: Vec<&Shot> = theme.shots.iter().filter(|s| s.kind == "mobile").collect();
+        let desktop_shots: Vec<&Shot> =
+            theme.shots.iter().filter(|s| s.kind == "desktop").collect();
+        let mobile_shots: Vec<&Shot> = theme.shots.iter().filter(|s| s.kind != "desktop").collect();
 
         let _ = write!(
             main,
@@ -480,16 +485,48 @@ pub fn themes_page(showcase: &Showcase, source: &str, has_docs: bool) -> String 
         main.push_str(
             "<section class=\"fe-theme-sec\" id=\"features\" aria-labelledby=\"h-features\">\
              <div class=\"fe-theme-sec-head\">\
-             <div><h2 id=\"h-features\">Key features &amp; settings</h2>\
-             <p class=\"fe-tagline\">Appearance, controller remapping, visual savestates, and library setup</p></div>\
-             <p class=\"dim fe-theme-desc\">Shared subsystems available across all themes, with live core-provided SVG controller diagrams and visual savestate thumbnails.</p>\
-             </div>\
-             <div class=\"shot-grid\">",
+             <div><h2 id=\"h-features\">Features &amp; capabilities</h2>\
+             <p class=\"fe-tagline\">Shared across every theme, and designed to grow</p></div>\
+             <p class=\"dim fe-theme-desc\">Core capabilities built into the frontend today, from bezelled mobile touch controls and live console SVG controller diagrams to visual savestates. As new features such as CRT shaders and bezels land, they plug straight into this gallery automatically.</p>\
+             </div>",
         );
+        // Group features by optional `category` (in first-seen order) so new categories
+        // like "Shaders & Bezels" append cleanly without changing site code.
+        let mut groups: Vec<(Option<&str>, Vec<&Shot>)> = Vec::new();
         for shot in &showcase.features {
-            main.push_str(&render_shot(shot, false, ""));
+            let cat = shot.category.as_deref();
+            if let Some((_, list)) = groups.iter_mut().find(|(c, _)| *c == cat) {
+                list.push(shot);
+            } else {
+                groups.push((cat, vec![shot]));
+            }
         }
-        main.push_str("</div></section>");
+        let show_headings = groups.iter().any(|(c, _)| c.is_some());
+        for (cat, shots) in groups {
+            if show_headings {
+                let heading = cat.unwrap_or("More features");
+                let _ = write!(main, "<h3 class=\"fe-feat-cat\">{}</h3>", esc(heading));
+            }
+            let desktop: Vec<&Shot> =
+                shots.iter().copied().filter(|s| s.kind == "desktop").collect();
+            let mobile: Vec<&Shot> =
+                shots.iter().copied().filter(|s| s.kind != "desktop").collect();
+            if !mobile.is_empty() {
+                main.push_str("<div class=\"shot-mobile-row\">");
+                for shot in mobile {
+                    main.push_str(&render_shot(shot, false, ""));
+                }
+                main.push_str("</div>");
+            }
+            if !desktop.is_empty() {
+                main.push_str("<div class=\"shot-grid\">");
+                for shot in desktop {
+                    main.push_str(&render_shot(shot, false, ""));
+                }
+                main.push_str("</div>");
+            }
+        }
+        main.push_str("</section>");
     }
 
     FrontendPage {
@@ -523,6 +560,7 @@ mod tests {
                 shots: vec![
                     Shot {
                         id: "deck-carousel".into(),
+                        category: None,
                         title: "Carousel".into(),
                         caption: "Cover carousel.".into(),
                         kind: "desktop".into(),
@@ -533,6 +571,7 @@ mod tests {
                     },
                     Shot {
                         id: "deck-mobile".into(),
+                        category: None,
                         title: "Mobile".into(),
                         caption: "Portrait mode.".into(),
                         kind: "mobile".into(),
@@ -541,10 +580,22 @@ mod tests {
                         width: 430,
                         height: 932,
                     },
+                    Shot {
+                        id: "deck-mobile-landscape".into(),
+                        category: None,
+                        title: "Mobile Landscape".into(),
+                        caption: "Horizontal mode.".into(),
+                        kind: "mobile-landscape".into(),
+                        dark: "deck-mobile-landscape-dark.webp".into(),
+                        light: "deck-mobile-landscape-light.webp".into(),
+                        width: 932,
+                        height: 430,
+                    },
                 ],
             }],
             features: vec![Shot {
                 id: "feature-savestates".into(),
+                category: Some("Saves & Library".into()),
                 title: "Savestates".into(),
                 caption: "Visual slots.".into(),
                 kind: "desktop".into(),
