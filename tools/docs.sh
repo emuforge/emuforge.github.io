@@ -103,6 +103,13 @@ else
     exit 1
   fi
 fi
+# Its logo, drawn as logos.sh does it.
+if [[ -d $sv_to/docs ]]; then
+  for part in text:384 icon:64; do
+    timeout 60 rsvg-convert --height "${part#*:}" --keep-aspect-ratio --format png --output "$sv_to/${part%:*}.png" \
+      "${SERVER_DIR:-$work/_server}/assets/logo/emuserver-${part%:*}.svg"
+  done
+fi
 # The guide shows the release's own pictures.
 if [[ -d $sv_to/showcase && -d $sv_to/docs/pictures ]]; then
   for picture in "$sv_to"/docs/pictures/*.webp; do

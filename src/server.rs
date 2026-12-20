@@ -13,16 +13,18 @@ use serde_json::Value;
 
 use crate::docs::Docs;
 use crate::frontend::{Shot, parse_shot, shot_of};
-use crate::{CLONE, ICON, LOGO, Script, Shell, esc, site_nav};
+use crate::{CLONE, LOGO, Script, Shell, esc, site_nav};
 
 /// Its folder under `docs/`.
 const DIR_NAME: &str = "_server";
 const DOCS_BASE: &str = "/server/docs/";
+/// The tab has emuserver's icon, as an emulator's pages have theirs.
+const OWN_ICON: &str = "<link rel=\"icon\" href=\"/server/icon.png\" sizes=\"64x64\">\n";
 const SOURCE: &str = "emuforge/emuserver";
 
 /// What the first page of the site says of it.
-pub const TEASER: &str = r#"<section class="box srv-teaser"><h2>Your games in any browser</h2>
-<p><b>emuserver</b> is the same app from a server of your own: open a page and play, with your saves on every device. Discs start at once, as they are streamed.</p>
+pub const TEASER: &str = r#"<section class="box srv-teaser"><h2><img class="srv-logo" src="/server/text.png" alt="emuserver" height="72"></h2>
+<p>Your games in any browser: it is the same app from a server of your own: open a page and play, with your saves on every device. Discs start at once, as they are streamed.</p>
 <p class="fe-actions"><a class="fe-btn fe-btn-main" href="/server/">Run your own</a></p></section>
 "#;
 
@@ -80,6 +82,10 @@ impl Server {
         if self.demo {
             copy(&from.join("demo"), &out.join("server/demo"))?;
         }
+        for logo in ["text.png", "icon.png"] {
+            fs::copy(from.join(logo), out.join("server").join(logo))
+                .map_err(|e| format!("{logo}: {e}"))?;
+        }
         self.docs.write_at(DIR_NAME, DOCS_BASE, docs, out)?;
         let mut all = vec![("server/".to_owned(), self.landing())];
         all.extend(self.docs.pages_at(DOCS_BASE, SOURCE, "emuserver documentation", |page| {
@@ -121,7 +127,8 @@ impl Server {
             site_nav("/server/"),
         );
         let title = format!("{title} | emuforge");
-        Shell { title: &title, about, head: ICON, header: &header, main, footer: "", script }.html()
+        Shell { title: &title, about, head: OWN_ICON, header: &header, main, footer: "", script }
+            .html()
     }
 
     /// How a device comes to the library: the key in a browser, and the app that has it.
@@ -146,7 +153,8 @@ impl Server {
         };
         let mut main = format!(
             r#"<section class="fe-hero"><div class="fe-hero-copy">
-<p class="fe-eyebrow">emuserver · self-hosted · x86-64 and arm64</p>
+<p><img class="srv-logo" src="/server/text.png" alt="emuserver" height="88"></p>
+<p class="fe-eyebrow">self-hosted · x86-64 and arm64</p>
 <h1>Your games, in any browser, from your own server</h1>
 <p class="lead">Give it your game folders, open its address, and play. It is the emuforge app itself, running in the page, with your saves on every device.</p>
 <p class="dim">One container. Your games are only read, and it needs no BIOS files. Free and open source, always.</p>
@@ -274,6 +282,8 @@ mod tests {
             ),
             ("showcase/d.webp", "d"),
             ("showcase/l.webp", "l"),
+            ("text.png", "logo"),
+            ("icon.png", "icon"),
             ("demo/index.html", "demo"),
             ("demo/cores/a.gz", "core"),
         ] {

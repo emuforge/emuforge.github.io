@@ -1031,3 +1031,6 @@ footer {
 .srv-link { display: flex; flex-wrap: wrap; gap: 24px 28px; align-items: flex-start; margin-top: 16px; }
 .srv-link .shot-desktop { flex: 1 1 480px; min-width: 0; }
 .srv-link .shot-mobile { flex: 0 1 232px; }
+.srv-logo { display: block; height: auto; width: auto; max-width: 100%; }
+.srv-teaser .srv-logo { max-height: 72px; }
+.fe-hero .srv-logo { max-height: 88px; margin-bottom: 20px; }
