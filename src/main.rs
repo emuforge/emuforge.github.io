@@ -18,11 +18,13 @@ mod builds;
 mod docs;
 mod frontend;
 mod play;
+mod server;
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use builds::{Build, Builds, Download, DownloadKind, FrontendBuilds};
 use docs::Docs;
@@ -175,6 +177,8 @@ fn build(
         all.iter().map(|e| (e, Brand::of(e, builds, logos, docs, out))).collect();
     let fe_showcase = frontend::Showcase::load(docs);
     let fe_docs = frontend::load_docs(docs, &frontend_builds.source);
+    let server = server::Server::load(docs);
+    HAS_SERVER.store(server.is_some(), Ordering::Relaxed);
     let mut pages = vec![
         (String::new(), home(&brands, &frontend_builds)),
         ("play/".to_owned(), play_all(all)),
@@ -193,6 +197,9 @@ fn build(
     if let Some(made) = &fe_docs {
         made.write_at(frontend::DIR_NAME, frontend::DOCS_BASE, docs, out)?;
         pages.extend(made.frontend_pages(&frontend_builds.source, fe_showcase.is_some()));
+    }
+    if let Some(server) = &server {
+        pages.extend(server.pages(docs, out)?);
     }
     for (e, brand) in &brands {
         let id = &e.emulator.id;
@@ -377,6 +384,26 @@ fn discord_logo_button(class: &str, width: u32, height: u32) -> String {
     )
 }
 
+/// Whether emuserver has its pages. The site has none of it before there is a release with its pictures.
+static HAS_SERVER: AtomicBool = AtomicBool::new(false);
+
+/// The links at the top of emuforge's own pages. `here` is the section that the page is in.
+fn site_nav(here: &str) -> String {
+    let server = HAS_SERVER.load(Ordering::Relaxed).then_some(("/server/", "Server"));
+    let mut html = "<nav aria-label=\"Site\">".to_owned();
+    for (href, name) in [Some(("/frontend/", "Frontend")), server].into_iter().flatten().chain([
+        ("/#start", "Get started"),
+        ("/play/", "Play and report"),
+        ("/#emulators", "Emulators"),
+        ("https://github.com/emuforge", "GitHub"),
+        ("/hub/", "Hub API"),
+    ]) {
+        let current = if href == here { " aria-current=\"true\"" } else { "" };
+        let _ = write!(html, "<a href=\"{href}\"{current}>{name}</a>");
+    }
+    html + "</nav>"
+}
+
 /// One of emuforge's own pages.
 fn page(title: &str, about: &str, main: &str) -> String {
     page_with(title, about, main, Script::None)
@@ -391,7 +418,8 @@ fn page_with(title: &str, about: &str, main: &str, script: Script) -> String {
         head: ICON,
         header: &format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
-             <nav aria-label=\"Site\"><a href=\"/frontend/\">Frontend</a><a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a><a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a><a href=\"/hub/\">Hub API</a></nav></header>"
+             {}</header>",
+            site_nav("")
         ),
         main,
         footer: "",
@@ -607,7 +635,10 @@ fn discord_box(id: Option<&str>) -> String {
 
 /// The top of the first page: what emuforge is, the frontend download CTA, and how to contribute.
 fn intro(frontend: &FrontendBuilds) -> String {
-    let hero = frontend_hero(frontend);
+    let mut hero = frontend_hero(frontend);
+    if HAS_SERVER.load(Ordering::Relaxed) {
+        hero.push_str(server::TEASER);
+    }
     let community = discord_box(None);
     format!(
         r#"<div class="intro"><div>

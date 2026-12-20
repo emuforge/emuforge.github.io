@@ -22,6 +22,13 @@ pub fn base(id: &str) -> String {
     format!("/emulators/{id}/docs/")
 }
 
+/// A page of documentation, for the section that it is in.
+pub struct Inner<'a> {
+    pub here: &'a str,
+    pub title: &'a str,
+    pub main: &'a str,
+}
+
 impl Docs {
     /// What was fetched to `dir` for an emulator, if it has any. What is
     /// wrong with it is said, and does not stop the site.
@@ -36,7 +43,11 @@ impl Docs {
         match Book::load(&dir.join(dir_name).join("docs"), &source) {
             Ok(book) => {
                 // As a quoted string, which is always one line.
-                book.problems.iter().for_each(|line| eprintln!("{dir_name}: {line:?}"));
+                // Only an emulator has a page that its overview.md is for.
+                book.problems
+                    .iter()
+                    .filter(|line| dir_name != "_server" || !line.starts_with("docs/overview.md"))
+                    .for_each(|line| eprintln!("{dir_name}: {line:?}"));
                 Some(Self { book, commit })
             }
             Err(why) => {
@@ -148,27 +159,35 @@ impl Docs {
 
     /// Renders `/frontend/docs/**` pages inside the shared frontend shell.
     pub fn frontend_pages(&self, repository: &str, has_showcase: bool) -> Vec<(String, String)> {
-        let base = frontend::DOCS_BASE;
-        let source_esc = esc(repository);
-        let mut all = Vec::new();
-        for (n, page) in self.book.pages.iter().enumerate() {
-            let here = format!("{base}{}", page.path);
-            let main = self.render_main(base, &source_esc, n);
-            let title = if n == 0 {
-                "emuforge app documentation".to_owned()
-            } else {
-                format!("{} | emuforge app documentation", page.title)
-            };
-            let html = frontend::FrontendPage {
-                here: &here,
-                title: &title,
+        self.pages_at(frontend::DOCS_BASE, repository, "emuforge app documentation", |page| {
+            frontend::FrontendPage {
+                here: page.here,
+                title: page.title,
                 about: "User guide, architecture, and forge-c integration reference for the emuforge app.",
                 script: Script::Docs,
                 source: repository,
                 has_showcase,
                 has_docs: true,
             }
-            .html(&main);
+            .html(page.main)
+        })
+    }
+
+    /// Every page in a section of the site that is at `base`, as `html` puts the section around it.
+    pub fn pages_at(
+        &self,
+        base: &str,
+        repository: &str,
+        name: &str,
+        html: impl Fn(&Inner<'_>) -> String,
+    ) -> Vec<(String, String)> {
+        let source_esc = esc(repository);
+        let mut all = Vec::new();
+        for (n, page) in self.book.pages.iter().enumerate() {
+            let here = format!("{base}{}", page.path);
+            let main = self.render_main(base, &source_esc, n);
+            let title = if n == 0 { name.to_owned() } else { format!("{} | {name}", page.title) };
+            let html = html(&Inner { here: &here, title: &title, main: &main });
             all.push((here.trim_start_matches('/').to_owned(), html));
         }
         all

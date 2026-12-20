@@ -991,3 +991,30 @@ footer {
   .lb { padding: 8px; }
   .lb-panel { max-height: calc(100vh - 16px); }
 }
+
+/* emuserver: how to run it, in tabs that need no script */
+.tabs { display: flex; flex-wrap: wrap; gap: 0 4px; }
+.tabs > input { position: absolute; opacity: 0; pointer-events: none; }
+.tabs > label {
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--dim);
+  font-weight: 600;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+.tabs > label:hover { color: var(--ink); }
+.tabs > input:checked + label { color: var(--ink); background: var(--bg); border-color: var(--line); }
+.tabs > input:focus-visible + label { outline: 2px solid var(--hot); outline-offset: 2px; }
+.tabs > .run { flex: 1 1 100%; min-width: 0; display: none; }
+#run-compose:checked ~ .tab-compose, #run-docker:checked ~ .tab-docker { display: block; }
+.srv-run { margin: 0; min-width: 0; }
+.srv-run h2 { margin-top: 0; }
+.srv-run pre { margin: 0; }
+.srv-steps { margin: 14px 0 0; padding-left: 20px; font-size: 15px; }
+.srv-steps li { margin: 8px 0; }
+.srv-steps .run { margin: 8px 0; }
+.intro .srv-teaser { margin: 20px 0; }
+.srv-teaser h2 { margin-top: 0; }
+.srv-teaser .fe-actions { margin-bottom: 0; }

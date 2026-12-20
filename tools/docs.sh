@@ -66,3 +66,47 @@ if git clone -q --depth 1 --filter=blob:none --no-checkout -c core.symlinks=fals
 else
   echo "_frontend: failed to clone $fe_source (continuing without frontend docs/showcase)" >&2
 fi
+
+# And emuserver's, into DOCS/_server/{docs,commit,showcase,demo}: the docs of its newest stable release's
+# tag, with the pictures and the demo of that release. Before there is one, there is nothing, and the
+# site has no Server section. For trying it out, SERVER_DIR is a copy of the repository on this machine,
+# and SERVER_SHOWCASE_DIR and SERVER_DEMO_DIR what its tools made.
+sv_source=${SERVER_REPO:-emuforge/emuserver}
+sv_to=$out/_server
+rm -rf "$sv_to"
+if [[ -n ${SERVER_DIR:-} ]]; then
+  mkdir -p "$sv_to"
+  cp -r "$SERVER_DIR/docs" "$sv_to/docs"
+  git -C "$SERVER_DIR" rev-parse --short=12 HEAD > "$sv_to/commit"
+  cp -r "$SERVER_SHOWCASE_DIR" "$sv_to/showcase"
+  cp -r "$SERVER_DEMO_DIR" "$sv_to/demo"
+else
+  release=https://github.com/$sv_source/releases/latest
+  # Without a release, GitHub goes to the list of them, or has no such page. Any other answer stops the
+  # site from being published, as the section would be missing from it.
+  read -r code at < <(curl -sSLI --proto '=https' --retry 3 -o /dev/null -w '%{http_code} %{url_effective}\n' "$release")
+  tag=${at##*/releases/tag/}
+  if [[ $code == 200 && $tag =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+    mkdir -p "$sv_to/showcase" "$sv_to/demo"
+    for part in showcase demo; do
+      curl -fsSL --proto '=https' --retry 3 -o "$work/$part.tar.gz" "https://github.com/$sv_source/releases/download/$tag/emuserver-$part.tar.gz"
+      tar -xzf "$work/$part.tar.gz" -C "$sv_to/$part"
+    done
+    git clone -q --depth 1 --branch "$tag" -c core.symlinks=false "https://github.com/$sv_source" "$work/_server" < /dev/null
+    mv "$work/_server/docs" "$sv_to/docs"
+    git -C "$work/_server" rev-parse --short=12 HEAD > "$sv_to/commit"
+    echo "_server: $tag"
+  elif [[ $code == 200 || $code == 404 ]]; then
+    echo "_server: no stable release yet"
+  else
+    echo "_server: GitHub answered $code" >&2
+    exit 1
+  fi
+fi
+# The guide shows the release's own pictures.
+if [[ -d $sv_to/showcase && -d $sv_to/docs/pictures ]]; then
+  for picture in "$sv_to"/docs/pictures/*.webp; do
+    new=$sv_to/showcase/${picture##*/}
+    if [[ -f $new ]]; then cp "$new" "$picture"; fi
+  done
+fi

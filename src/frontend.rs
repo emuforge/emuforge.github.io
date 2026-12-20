@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::builds::FrontendBuilds;
 use crate::docs::Docs;
-use crate::{Brand, ICON, LOGO, Script, Shell, esc, frontend_hero_box, logo};
+use crate::{Brand, ICON, LOGO, Script, Shell, esc, frontend_hero_box, logo, site_nav};
 
 /// Where frontend documentation lives on the site.
 pub const DOCS_BASE: &str = "/frontend/docs/";
@@ -84,7 +84,7 @@ fn safe_slug(id: &str) -> Option<String> {
     }
 }
 
-fn parse_shot(v: &Value) -> Option<Shot> {
+pub fn parse_shot(v: &Value) -> Option<Shot> {
     let id = safe_slug(v["id"].as_str()?)?;
     let category =
         v["category"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
@@ -209,13 +209,11 @@ impl FrontendPage<'_> {
         }
         let header = format!(
             "<header class=\"w top\"><a href=\"/\">{LOGO}</a>\
-             <nav aria-label=\"Site\"><a href=\"/frontend/\" aria-current=\"true\">Frontend</a>\
-             <a href=\"/#start\">Get started</a><a href=\"/play/\">Play and report</a>\
-             <a href=\"/#emulators\">Emulators</a><a href=\"https://github.com/emuforge\">GitHub</a>\
-             <a href=\"/hub/\">Hub API</a></nav></header>\
+             {}</header>\
              <div class=\"fe-subbar\"><div class=\"w fe-subbar-in\">\
              <a class=\"fe-crumb\" href=\"/frontend/\">emuforge app</a>\
-             <nav aria-label=\"Frontend\">{sub}</nav></div></div>"
+             <nav aria-label=\"Frontend\">{sub}</nav></div></div>",
+            site_nav("/frontend/"),
         );
         Shell {
             title: &full_title,
@@ -232,8 +230,13 @@ impl FrontendPage<'_> {
 
 /// Renders one interactive showcase figure with click-to-lightbox and bottom-corner Dark/Light toggle.
 fn render_shot(shot: &Shot, eager: bool, extra_class: &str) -> String {
-    let dark = format!("/frontend/showcase/{}", esc(&shot.dark));
-    let light = format!("/frontend/showcase/{}", esc(&shot.light));
+    shot_of("/frontend/showcase/", shot, eager, extra_class)
+}
+
+/// The same for the pictures in another folder of the site.
+pub fn shot_of(folder: &str, shot: &Shot, eager: bool, extra_class: &str) -> String {
+    let dark = format!("{folder}{}", esc(&shot.dark));
+    let light = format!("{folder}{}", esc(&shot.light));
     let title = esc(&shot.title);
     let caption = esc(&shot.caption);
     let kind = esc(&shot.kind);

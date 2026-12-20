@@ -57,6 +57,11 @@ site like a repository.
   can run a visitor's own local file entirely in the browser (`node --test tools/wasm-demo.test.js`),
   fetching the `.wasm` core only when a file is opened. When GitHub cannot be asked, the
   build fails and the published site stays.
+- **The Server section is emuserver's newest stable release:** its documentation, the pictures of its
+  interface and the demo, which are files of that release. `docs.sh` fetches them, and
+  [`src/server.rs`](src/server.rs) makes the pages. How to run it comes from `install.md`, so that the page and the
+  guide say the same. Without a release there is no section and no link to it. `SERVER_DIR`,
+  `SERVER_SHOWCASE_DIR` and `SERVER_DEMO_DIR` take all of it from folders on this machine.
 - **The site finds new builds and documentation by itself,** on a timer, and no
   repository has to tell it. It is set for every 15 minutes, because GitHub leaves out most
   runs of a timer. `publish.yml` can also be run by hand.
