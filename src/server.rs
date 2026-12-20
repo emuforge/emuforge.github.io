@@ -154,10 +154,10 @@ impl Server {
         let mut main = format!(
             r#"<section class="fe-hero"><div class="fe-hero-copy">
 <p><img class="srv-logo" src="/server/text.png" alt="emuserver" height="88"></p>
-<p class="fe-eyebrow">self-hosted · x86-64 and arm64</p>
+<p class="fe-eyebrow">alpha · self-hosted · x86-64 and arm64</p>
 <h1>Your games, in any browser, from your own server</h1>
 <p class="lead">Give it your game folders, open its address, and play. It is the emuforge app itself, running in the page, with your saves on every device.</p>
-<p class="dim">One container. Your games are only read, and it needs no BIOS files. Free and open source, always.</p>
+<p class="dim">One container. Your games are only read, and it needs no BIOS files. Free and open source, always. It is <a href="/server/docs/releases/#what-alpha-means">in alpha</a>: it works, and it is new.</p>
 <div class="fe-actions">{demo}<a class="fe-btn" href="/server/docs/">Read the guide</a></div>
 {FEATURES}</div>
 <div class="srv-run box" id="run"><h2>Run it</h2>

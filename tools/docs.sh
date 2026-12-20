@@ -67,8 +67,8 @@ else
   echo "_frontend: failed to clone $fe_source (continuing without frontend docs/showcase)" >&2
 fi
 
-# And emuserver's, into DOCS/_server/{docs,commit,showcase,demo}: the docs of its newest stable release's
-# tag, with the pictures and the demo of that release. Before there is one, there is nothing, and the
+# And emuserver's, into DOCS/_server/{docs,commit,showcase,demo}: its docs as they are now, as
+# the emulators' are, with the pictures and the demo of its newest stable release. Before there is one, there is nothing, and the
 # site has no Server section. For trying it out, SERVER_DIR is a copy of the repository on this machine,
 # and SERVER_SHOWCASE_DIR and SERVER_DEMO_DIR what its tools made.
 sv_source=${SERVER_REPO:-emuforge/emuserver}
@@ -92,7 +92,7 @@ else
       curl -fsSL --proto '=https' --retry 3 -o "$work/$part.tar.gz" "https://github.com/$sv_source/releases/download/$tag/emuserver-$part.tar.gz"
       tar -xzf "$work/$part.tar.gz" -C "$sv_to/$part"
     done
-    git clone -q --depth 1 --branch "$tag" -c core.symlinks=false "https://github.com/$sv_source" "$work/_server" < /dev/null
+    git clone -q --depth 1 -c core.symlinks=false "https://github.com/$sv_source" "$work/_server" < /dev/null
     mv "$work/_server/docs" "$sv_to/docs"
     git -C "$work/_server" rev-parse --short=12 HEAD > "$sv_to/commit"
     echo "_server: $tag"
