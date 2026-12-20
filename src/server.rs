@@ -124,6 +124,20 @@ impl Server {
         Shell { title: &title, about, head: ICON, header: &header, main, footer: "", script }.html()
     }
 
+    /// How a device comes to the library: the key in a browser, and the app that has it.
+    fn linked(&self) -> String {
+        let shots: Vec<&Shot> =
+            LINKED.iter().filter_map(|id| self.shots.iter().find(|shot| shot.id == *id)).collect();
+        if shots.len() != LINKED.len() {
+            return String::new();
+        }
+        let mut html = LINK.to_owned();
+        for shot in shots {
+            html.push_str(&shot_of("/server/showcase/", shot, false, ""));
+        }
+        html + "</div></section>"
+    }
+
     fn landing(&self) -> String {
         let demo = if self.demo {
             "<a class=\"fe-btn fe-btn-main\" href=\"/server/demo/\">Try it now, here</a>"
@@ -137,7 +151,7 @@ impl Server {
 <p class="lead">Give it your game folders, open its address, and play. It is the emuforge app itself, running in the page, with your saves on every device.</p>
 <p class="dim">One container. Your games are only read, and it needs no BIOS files. Free and open source, always.</p>
 <div class="fe-actions">{demo}<a class="fe-btn" href="/server/docs/">Read the guide</a></div>
-</div>
+{FEATURES}</div>
 <div class="srv-run box" id="run"><h2>Run it</h2>
 <div class="tabs">
 <input type="radio" name="run" id="run-compose" checked><label for="run-compose">Compose</label>
@@ -163,9 +177,14 @@ impl Server {
                 shot_of("/server/showcase/", first, true, "shot-hero")
             );
         }
-        main.push_str(WHY);
+        main.push_str(&self.linked());
         main.push_str("<section class=\"fe-section\" aria-labelledby=\"srv-seen\"><h2 id=\"srv-seen\" class=\"part\">What it looks like</h2><div class=\"shot-grid\">");
-        for shot in self.shots.iter().skip(1) {
+        for shot in self
+            .shots
+            .iter()
+            .skip(1)
+            .filter(|shot| !LINKED.contains(&shot.id.as_str()) && shot.id != "server")
+        {
             main.push_str(&shot_of("/server/showcase/", shot, false, ""));
         }
         main.push_str("</div></section>");
@@ -180,16 +199,24 @@ impl Server {
     }
 }
 
-const WHY: &str = r#"<section class="fe-section" aria-labelledby="srv-why"><h2 id="srv-why" class="part">Why it can do this</h2>
-<p class="dim">The emulators, the app, the server and the page are all ours. So what one part needs of another is put where it belongs. <a href="/server/docs/why/">More about that</a>.</p>
-<div class="fe-pillars">
-<div class="fe-pillar"><h3>Every disc is streamed</h3><p>A disc is read as the game reads it, and starts at once, on every console with discs. The emulators ask for the bytes that they need, and the server gives them. <a href="/server/docs/discs/">How that works</a>.</p></div>
-<div class="fe-pillar"><h3>One program, in a browser and on a desktop</h3><p>The page is the emuforge app: the same code, themes, menus and settings, and not an adaptation in JavaScript.</p></div>
-<div class="fe-pillar"><h3>On your GPU, or without one</h3><p>The interface and the games are drawn with the app's own shaders. Where there is no GPU, the processor draws all of it.</p></div>
-<div class="fe-pillar"><h3>Browsers are not an afterthought</h3><p>The same core runs in a browser and on a desktop, and both are released on the same day. Only the N64 and the Xbox still need the app. Performance is a top priority, on small computers too.</p></div>
-<div class="fe-pillar"><h3>Go on where you were</h3><p>Saves and savestates are on the server, with the device and the date of each. Start in the browser, and go on in the app on your phone.</p></div>
-<div class="fe-pillar"><h3>For everybody at home</h3><p>A profile for each person, and a key for each device. Pair a phone by scanning a code.</p></div>
-</div></section>
+/// Beside the examples, where they are seen first.
+const FEATURES: &str = r#"<h2 class="srv-feat-head">Features enabled by vertical integration</h2>
+<div class="srv-feats">
+<div class="fe-pillar"><h3><a href="/server/docs/discs/">Every disc is streamed</a></h3><p>Read as the game reads it, on every console with discs, and started at once.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/page/">The app itself, in a page</a></h3><p>The code, themes and menus of the desktop, and not a copy in JavaScript.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/page/#how-it-is-drawn">On your GPU, or without one</a></h3><p>The app's own shaders, with a way on the processor for all of it.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/why/">Browsers are no afterthought</a></h3><p>Baked into our cores and their releases. Performance is a top priority.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/sync/">Go on where you were</a></h3><p>Saves and savestates follow you, from the browser to the app and back.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/app/">Take games with you</a></h3><p>The app downloads games into its own library, to play without the server.</p></div>
+</div>
+"#;
+
+/// The pictures that show a device being linked, in their order.
+const LINKED: [&str; 2] = ["pairing", "phone"];
+
+const LINK: &str = r#"<section class="fe-section" aria-labelledby="srv-link"><h2 id="srv-link" class="part">One library, on every device</h2>
+<p class="dim">Make a key in the settings, and scan it. The <a href="/frontend/">emuforge app</a> has the server's library from then on, and plays it with its native emulators, the N64 and the Xbox too. On a computer, paste the key instead. <a href="/server/docs/app/">More about the app and your server</a>.</p>
+<div class="srv-link">
 "#;
 
 const AGENTS: &str = r#"<section class="fe-section fe-integrator" aria-labelledby="srv-agents"><h2 id="srv-agents" class="part">Made by people and their agents</h2>
