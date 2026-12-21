@@ -36,6 +36,8 @@ pub struct Server {
     compose: String,
     run: String,
     demo: bool,
+    /// Whether the guide has the streaming page and its picture, in dark and light.
+    streaming: bool,
 }
 
 /// The first block of this language in a page of documentation.
@@ -67,6 +69,13 @@ impl Server {
             compose,
             run,
             demo: from.join("demo/index.html").is_file(),
+            streaming: [
+                "docs/streaming.md",
+                "docs/pictures/streaming-dark.webp",
+                "docs/pictures/streaming-light.webp",
+            ]
+            .iter()
+            .all(|file| from.join(file).is_file()),
         })
     }
 
@@ -87,6 +96,15 @@ impl Server {
                 .map_err(|e| format!("{logo}: {e}"))?;
         }
         self.docs.write_at(DIR_NAME, DOCS_BASE, docs, out)?;
+        if self.streaming {
+            let to = out.join("server/docs/pictures");
+            fs::create_dir_all(&to).map_err(|e| format!("{}: {e}", to.display()))?;
+            for mode in ["dark", "light"] {
+                let file = format!("streaming-{mode}.webp");
+                fs::copy(from.join("docs/pictures").join(&file), to.join(&file))
+                    .map_err(|e| format!("{file}: {e}"))?;
+            }
+        }
         let mut all = vec![("server/".to_owned(), self.landing())];
         all.extend(self.docs.pages_at(DOCS_BASE, SOURCE, "emuserver documentation", |page| {
             self.html(
@@ -159,7 +177,8 @@ impl Server {
 <p class="lead">Give it your game folders, open its address, and play. It is the emuforge app itself, running in the page, with your saves on every device.</p>
 <p class="dim">One container. Your games are only read, and it needs no BIOS files. Free and open source, always. It is <a href="/server/docs/releases/#what-alpha-means">in alpha</a>: it works, and it is new.</p>
 <div class="fe-actions">{demo}<a class="fe-btn" href="/server/docs/">Read the guide</a></div>
-{FEATURES}</div>
+{FEATURES}{stream_feature}</div>
+</div>
 <div class="srv-run box" id="run"><h2>Run it</h2>
 <div class="tabs">
 <input type="radio" name="run" id="run-compose" checked><label for="run-compose">Compose</label>
@@ -175,6 +194,7 @@ impl Server {
 "#,
             esc(&self.compose),
             esc(&self.run),
+            stream_feature = if self.streaming { STREAM_FEATURE } else { "" },
         );
         if let Some(first) = self.shots.first() {
             let _ = write!(
@@ -186,6 +206,22 @@ impl Server {
             );
         }
         main.push_str(&self.linked());
+        if self.streaming {
+            let shot = Shot {
+                id: "streaming".into(),
+                category: None,
+                title: "A game streamed from the server".into(),
+                caption: "Apotris, with the stream's stats over it: encoded on the server's GPU, at the screen's size.".into(),
+                kind: "desktop".into(),
+                dark: "streaming-dark.webp".into(),
+                light: "streaming-light.webp".into(),
+                width: 1440,
+                height: 900,
+            };
+            main.push_str(STREAMING);
+            main.push_str(&shot_of(&format!("{DOCS_BASE}pictures/"), &shot, false, ""));
+            main.push_str("</section>");
+        }
         main.push_str("<section class=\"fe-section\" aria-labelledby=\"srv-seen\"><h2 id=\"srv-seen\" class=\"part\">What it looks like</h2><div class=\"shot-grid\">");
         for shot in self
             .shots
@@ -196,7 +232,8 @@ impl Server {
             main.push_str(&shot_of("/server/showcase/", shot, false, ""));
         }
         main.push_str("</div></section>");
-        let _ = write!(main, "{AGENTS}{CLONE}</section>{NEXT}");
+        let next = if self.streaming { NEXT.replace(STREAMED_NEXT, "") } else { NEXT.to_owned() };
+        let _ = write!(main, "{AGENTS}{CLONE}</section>{next}");
         self.html(
             "/server/",
             "emuserver: your games in any browser",
@@ -216,7 +253,21 @@ const FEATURES: &str = r#"<h2 class="srv-feat-head">Features enabled by vertical
 <div class="fe-pillar"><h3><a href="/server/docs/why/">Browsers are no afterthought</a></h3><p>Baked into our cores and their releases. Performance is a top priority.</p></div>
 <div class="fe-pillar"><h3><a href="/server/docs/sync/">Go on where you were</a></h3><p>Saves and savestates follow you, from the browser to the app and back.</p></div>
 <div class="fe-pillar"><h3><a href="/server/docs/app/">Take games with you</a></h3><p>The app downloads games into its own library, to play without the server.</p></div>
-</div>
+"#;
+
+/// The feature that streaming adds, where the guide has it.
+const STREAM_FEATURE: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs/streaming/">Stream from your server</a></h3><p>Xbox and N64 on a phone: the server's GPU runs and encodes the game, through Selkies.</p></div>
+"#;
+
+/// How a game streams from the server, and whose streaming it is.
+const STREAMING: &str = r#"<section class="fe-section srv-stream" aria-labelledby="srv-stream"><h2 id="srv-stream" class="part">Streamed from your server</h2>
+<p><b>Stream</b> runs a game on the server and sends you its picture and sound, for what a device cannot run itself: an Xbox or an N64 game on a phone, a TV, or an old laptop. The browser only shows a video and sends your buttons back.</p>
+<ul class="points">
+<li><b>On the GPU, without a copy.</b> A 3D emulator hands each frame to the encoder where it lies, as a Linux dmabuf. A 2D emulator's frame is uploaded once at its own size, and the GPU draws it at the stream's size, as a desktop draws a window. The GPU's own encoder (VA-API or NVENC) encodes it in place, and a server without one encodes on its CPU.</li>
+<li><b>Settings that set themselves.</b> The stream is drawn at the size the game takes on your screen, with sharp pixels, and follows the window as it changes. A 3D game already rendered at that size is sent as it is. The bitrate follows the size, the frame rate and the codec, and a still screen costs nothing.</li>
+<li><b>The same game, the same saves.</b> The emulator is the one the app runs, the menu is the app's, and savestates and saves are shared with the browser and the app.</li>
+</ul>
+<p class="srv-selkies"><a href="https://selkies.io/"><img src="/assets/selkies.svg" alt="Selkies" width="40" height="40"></a><span>The streaming is <a href="https://selkies.io/">Selkies</a>, open-source low-latency streaming, built into emuserver as a library: its encoders, its transport and its web player. <a href="/server/docs/streaming/">How it works</a>.</span></p>
 "#;
 
 /// The pictures that show a device being linked, in their order.
@@ -230,6 +281,9 @@ const LINK: &str = r#"<section class="fe-section" aria-labelledby="srv-link"><h2
 const AGENTS: &str = r#"<section class="fe-section fe-integrator" aria-labelledby="srv-agents"><h2 id="srv-agents" class="part">Made by people and their agents</h2>
 <p>A platform from the processor of a console up to the page in your browser is a lot for a few people. It exists because people steer AI agents that write it, test it and repair it, in the open. Point yours at it and help:</p>
 "#;
+
+/// What comes next, until the guide has streaming.
+const STREAMED_NEXT: &str = "<li><b>Games that run on the server,</b> with their picture streamed, for what a device cannot play itself.</li>\n";
 
 const NEXT: &str = r#"<section class="fe-section" aria-labelledby="srv-next"><h2 id="srv-next" class="part">What comes next</h2>
 <ul class="points"><li><b>Games that run on the server,</b> with their picture streamed, for what a device cannot play itself.</li>
@@ -303,6 +357,64 @@ mod tests {
         );
         assert!(install.contains("href=\"/server/docs/\" aria-current=\"true\""));
         assert_eq!(fs::read_to_string(out.join("server/demo/cores/a.gz")).unwrap(), "core");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn streaming_is_shown_with_its_guide_and_its_pictures_and_credits_selkies() {
+        let dir = std::env::temp_dir().join(format!("site-server-stream-{}", std::process::id()));
+        let from = dir.join(DIR_NAME);
+        let write = |file: &str, text: &str| {
+            let at = from.join(file);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            fs::write(at, text).unwrap();
+        };
+        for (file, text) in [
+            ("commit", "0123456789ab\n"),
+            ("docs/SUMMARY.md", "[emuserver](README.md)\n\n- [Install](install.md)\n"),
+            ("docs/README.md", "# emuserver\n\nwords"),
+            ("docs/install.md", "# Install\n\n```yaml\na: b\n```\n\n```bash\ndocker run x\n```\n"),
+            (
+                "showcase/manifest.json",
+                r#"{"shots":[{"id":"library","title":"L","caption":"c","kind":"desktop","dark":"d.webp","light":"l.webp","width":4,"height":3}]}"#,
+            ),
+        ] {
+            write(file, text);
+        }
+        let without = Server::load(&dir).expect("a release");
+        assert!(!without.landing().contains("Streamed from your server"));
+        assert!(without.landing().contains("Games that run on the server"));
+        for file in [
+            "docs/streaming.md",
+            "docs/pictures/streaming-dark.webp",
+            "docs/pictures/streaming-light.webp",
+        ] {
+            write(file, "x");
+        }
+        let with = Server::load(&dir).expect("a release");
+        let landing = with.landing();
+        assert!(landing.contains("Streamed from your server"));
+        assert!(landing.contains("/server/docs/pictures/streaming-dark.webp"));
+        assert!(
+            landing.contains("href=\"https://selkies.io/\"")
+                && landing.contains("/assets/selkies.svg")
+        );
+        assert!(landing.contains("href=\"/server/docs/streaming/\""));
+        assert!(!landing.contains("Games that run on the server"), "no longer to come");
+        for (file, text) in [
+            ("showcase/d.webp", "d"),
+            ("showcase/l.webp", "l"),
+            ("text.png", "t"),
+            ("icon.png", "i"),
+        ] {
+            write(file, text);
+        }
+        let out = dir.join("out");
+        with.pages(&dir, &out).unwrap();
+        assert!(
+            out.join("server/docs/pictures/streaming-light.webp").is_file(),
+            "both of its pictures"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }
