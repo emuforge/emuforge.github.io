@@ -286,18 +286,18 @@ const STREAM_FEATURE: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs
 /// The features of playing together, where the guide has them, and of the sign-in that came with it.
 const COOP_FEATURES: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs/coop/">Play together</a></h3><p>Four play one game from anywhere, each on their own screen, and more can watch.</p></div>
 <div class="fe-pillar"><h3><a href="/server/docs/coop/#webcams-and-voices">Webcams, voices and chat</a></h3><p>See and hear each other under the game, in the browser and in the app.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/coop/#the-bar">Change the game, keep the room</a></h3><p>The host picks the next one from the library. Everyone stays, with their controllers.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/internet/#invite-a-friend">A friend needs only a link</a></h3><p>No account and no app. It opens your room, and nothing else on your server.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/signin/">Sign in your way</a></h3><p>With a key, with accounts that you have through OpenID Connect, or with your proxy's.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/coop/#the-bar">Change the game in a room</a></h3><p>The host picks the next one from the library. Everyone keeps their controllers.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/internet/#invite-a-friend">Invite links</a></h3><p>A guest joins a room in the browser, with no account and no app.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/signin/">Your auth provider</a></h3><p>OpenID Connect or forward-auth: Authelia, Authentik, Keycloak and others. Or device keys.</p></div>
 "#;
 
 /// Playing together, before its pictures.
 const TOGETHER: &str = r#"<section class="fe-section srv-coop" aria-labelledby="srv-coop"><h2 id="srv-coop" class="part">Play together</h2>
 <p><b>Co-op</b> starts a game in a room on your server. Everyone sees the same game, on whatever they have: a browser, the emuforge app, a phone. The people are under it, with their webcams and voices.</p>
 <ul class="points">
-<li><b>Everybody finds it.</b> A red LIVE light blinks on the home screen of everyone with a profile: press it, and ask to play or to watch. A friend outside your home gets a link, and needs neither an account nor the app.</li>
-<li><b>The host runs the room.</b> Drag a controller onto somebody's tile and they play. Change the game, and everyone stays, with their controllers.</li>
-<li><b>Talk as you play.</b> Webcams, voices and a chat are part of the room, and go through your own server. Nobody else has them.</li>
+<li><b>Joining.</b> A red LIVE light on the home screen of everyone with a profile lists the rooms, to ask to play or to watch. A guest gets an invite link, which needs neither an account nor the app.</li>
+<li><b>The host</b> hands out the controllers by dragging them onto people's tiles, and can change the game while everyone stays.</li>
+<li><b>Webcams, voices and a chat</b> are part of the room, and go through your server.</li>
 </ul>
 <p class="fe-actions"><a class="fe-btn" href="/server/docs/coop/">How playing together works</a></p>
 "#;
