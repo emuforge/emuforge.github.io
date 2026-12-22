@@ -1025,6 +1025,16 @@ footer {
   grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
   gap: 12px;
 }
+.srv-feats-more { grid-column: 1 / -1; }
+.srv-hero { row-gap: 12px; }
+@media (min-width: 900px) {
+  /* The features beside the examples end where those do. */
+  .srv-hero { align-items: stretch; }
+  .srv-hero .fe-hero-copy { display: flex; flex-direction: column; }
+  .srv-hero .fe-hero-copy > p { margin-top: 0; }
+  .srv-hero .fe-hero-copy .srv-feat-head { margin-top: 24px; }
+  .srv-hero .fe-hero-copy .srv-feats { flex: 1; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; }
+}
 .srv-feats .fe-pillar { padding: 13px 15px; }
 .srv-feats .fe-pillar h3 { font-size: 15.5px; }
 .srv-feats .fe-pillar p { font-size: 14px; }

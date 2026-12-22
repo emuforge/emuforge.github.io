@@ -180,15 +180,27 @@ impl Server {
         } else {
             ""
         };
+        let mut features = FEATURES.to_vec();
+        // The two largest are beside the examples.
+        if self.coop {
+            features.splice(2..2, COOP_FEATURES);
+        }
+        if self.streaming {
+            features.splice(2..2, STREAM_FEATURE);
+        }
+        let (beside, below) = features.split_at(BESIDE);
         let mut main = format!(
-            r#"<section class="fe-hero"><div class="fe-hero-copy">
+            r#"<section class="fe-hero srv-hero"><div class="fe-hero-copy">
 <p><img class="srv-logo" src="/server/text.png" alt="emuserver" height="88"></p>
 <p class="fe-eyebrow">alpha · self-hosted · x86-64 and arm64</p>
 <h1>Your games, in any browser, from your own server</h1>
 <p class="lead">Give it your game folders, open its address, and play. It is the emuforge app itself, running in the page, with your saves on every device.</p>
 <p class="dim">One container. Your games are only read, and it needs no BIOS files. Free and open source, always. It is <a href="/server/docs/releases/#what-alpha-means">in alpha</a>: it works, and it is new.</p>
 <div class="fe-actions">{demo}<a class="fe-btn" href="/server/docs/">Read the guide</a></div>
-{FEATURES}{stream_feature}{coop_features}</div>
+<h2 class="srv-feat-head">Features enabled by vertical integration</h2>
+<div class="srv-feats">
+{beside}
+</div>
 </div>
 <div class="srv-run box" id="run"><h2>Run it</h2>
 <div class="tabs">
@@ -201,12 +213,15 @@ impl Server {
 <li>Open <code>https://yourhost:8443</code>. It made its certificate itself, so your browser asks once.
 <li>Get your key:<div class="run"><code>docker exec emuserver cat /config/root_key</code></div>
 <li>Paste it, and your library is there. <a href="/server/docs/people/">A key for each device and person</a> comes from the settings, also as a QR code.
-</ol></div></section>
+</ol></div>
+<div class="srv-feats srv-feats-more">
+{below}
+</div></section>
 "#,
             esc(&self.compose),
             esc(&self.run),
-            stream_feature = if self.streaming { STREAM_FEATURE } else { "" },
-            coop_features = if self.coop { COOP_FEATURES } else { "" },
+            beside = beside.join("\n"),
+            below = below.join("\n"),
         );
         if let Some(first) = self.shots.first() {
             let _ = write!(
@@ -268,28 +283,32 @@ impl Server {
     }
 }
 
-/// Beside the examples, where they are seen first.
-const FEATURES: &str = r#"<h2 class="srv-feat-head">Features enabled by vertical integration</h2>
-<div class="srv-feats">
-<div class="fe-pillar"><h3><a href="/server/docs/discs/">Every disc is streamed</a></h3><p>Read as the game reads it, on every console with discs, and started at once.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/page/">The app itself, in a page</a></h3><p>The code, themes and menus of the desktop, and not a copy in JavaScript.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/page/#how-it-is-drawn">On your GPU, or without one</a></h3><p>The app's own shaders, with a way on the processor for all of it.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/why/">Browsers are no afterthought</a></h3><p>Baked into our cores and their releases. Performance is a top priority.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/sync/">Go on where you were</a></h3><p>Saves and savestates follow you, from the browser to the app and back.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/app/">Take games with you</a></h3><p>The app downloads games into its own library, to play without the server.</p></div>
-"#;
+/// How many features stand beside the examples, which are as high as these. The others are below both.
+const BESIDE: usize = 4;
+
+/// What the server has: the first of these stand beside the examples, where they are seen first.
+const FEATURES: [&str; 6] = [
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/discs/">Every disc is streamed</a></h3><p>Read as the game reads it, on every console with discs, and started at once.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/page/">The app itself, in a page</a></h3><p>The code, themes and menus of the desktop, and not a copy in JavaScript.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/page/#how-it-is-drawn">On your GPU, or without one</a></h3><p>The app's own shaders, with a way on the processor for all of it.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/why/">Browsers are no afterthought</a></h3><p>Baked into our cores and their releases. Performance is a top priority.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/sync/">Go on where you were</a></h3><p>Saves and savestates follow you, from the browser to the app and back.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/app/">Take games with you</a></h3><p>The app downloads games into its own library, to play without the server.</p></div>"#,
+];
 
 /// The feature that streaming adds, where the guide has it.
-const STREAM_FEATURE: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs/streaming/">Stream from your server</a></h3><p>Xbox and N64 on a phone: the server's GPU runs and encodes the game, through Selkies.</p></div>
-"#;
+const STREAM_FEATURE: [&str; 1] = [
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/streaming/">Stream from your server</a></h3><p>Xbox and N64 on a phone: the server's GPU runs and encodes the game, through Selkies.</p></div>"#,
+];
 
 /// The features of playing together, where the guide has them, and of the sign-in that came with it.
-const COOP_FEATURES: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs/coop/">Play together</a></h3><p>Four play one game from anywhere, each on their own screen, and more can watch.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/coop/#webcams-and-voices">Webcams, voices and chat</a></h3><p>See and hear each other under the game, in the browser and in the app.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/coop/#the-bar">Change the game in a room</a></h3><p>The host picks the next one from the library. Everyone keeps their controllers.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/internet/#invite-a-friend">Invite links</a></h3><p>A guest joins a room in the browser, with no account and no app.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/signin/">Your auth provider</a></h3><p>OpenID Connect or forward-auth: Authelia, Authentik, Keycloak and others. Or device keys.</p></div>
-"#;
+const COOP_FEATURES: [&str; 5] = [
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/coop/">Play together</a></h3><p>Four play one game from anywhere, each on their own screen, and more can watch.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/coop/#webcams-and-voices">Webcams, voices and chat</a></h3><p>See and hear each other under the game, in the browser and in the app.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/coop/#the-bar">Change the game in a room</a></h3><p>The host picks the next one from the library. Everyone keeps their controllers.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/internet/#invite-a-friend">Invite links</a></h3><p>A guest joins a room in the browser, with no account and no app.</p></div>"#,
+    r#"<div class="fe-pillar"><h3><a href="/server/docs/signin/">Your auth provider</a></h3><p>OpenID Connect or forward-auth: Authelia, Authentik, Keycloak and others. Or device keys.</p></div>"#,
+];
 
 /// Playing together, before its pictures.
 const TOGETHER: &str = r#"<section class="fe-section srv-coop" aria-labelledby="srv-coop"><h2 id="srv-coop" class="part">Play together</h2>
