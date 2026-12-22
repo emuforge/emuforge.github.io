@@ -184,7 +184,13 @@ fn build(
         ("play/".to_owned(), play_all(all)),
         (
             "frontend/".to_owned(),
-            frontend::landing(&brands, &frontend_builds, fe_showcase.as_ref(), fe_docs.is_some()),
+            frontend::landing(
+                &brands,
+                &frontend_builds,
+                fe_showcase.as_ref(),
+                fe_docs.is_some(),
+                server.as_ref().is_some_and(server::Server::coop),
+            ),
         ),
     ];
     if let Some(sc) = &fe_showcase {

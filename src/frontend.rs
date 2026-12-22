@@ -321,6 +321,7 @@ pub fn landing(
     frontend: &FrontendBuilds,
     showcase: Option<&Showcase>,
     has_docs: bool,
+    coop: bool,
 ) -> String {
     let has_showcase = showcase.is_some();
     let dl = frontend_hero_box(frontend, false);
@@ -375,6 +376,10 @@ pub fn landing(
          <div class=\"fe-pillar\"><h3>Reference integrator for forge-c</h3><p>Every subsystem in this app is open source and documented as a practical example for other frontend authors who want to load emuforge cores directly with zero glue overhead.</p></div>\
          </div></section>",
     );
+
+    if coop {
+        main.push_str(&crate::server::in_the_app());
+    }
 
     // Theme preview strip (data-driven from showcase/manifest.json)
     if let Some(sc) = showcase
@@ -656,7 +661,7 @@ mod tests {
         let fe = FrontendBuilds::default();
         let sc = sample_showcase();
 
-        let home_html = landing(&[(&e, brand)], &fe, Some(&sc), true);
+        let home_html = landing(&[(&e, brand)], &fe, Some(&sc), true, false);
         assert!(home_html.contains("One lean app for every emuforge emulator"));
         assert!(home_html.contains("/frontend/themes/"));
         assert!(home_html.contains("/frontend/docs/integrating/"));

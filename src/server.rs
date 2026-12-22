@@ -24,7 +24,7 @@ const SOURCE: &str = "emuforge/emuserver";
 
 /// What the first page of the site says of it.
 pub const TEASER: &str = r#"<section class="box srv-teaser"><h2><img class="srv-logo" src="/server/text.png" alt="emuserver" height="72"></h2>
-<p>Your games in any browser: it is the same app from a server of your own: open a page and play, with your saves on every device. Discs start at once, as they are streamed.</p>
+<p>Your games in any browser: it is the same app from a server of your own: open a page and play, with your saves on every device. Friends join a game by a link, with their webcams beside it.</p>
 <p class="fe-actions"><a class="fe-btn fe-btn-main" href="/server/">Run your own</a></p></section>
 "#;
 
@@ -38,6 +38,8 @@ pub struct Server {
     demo: bool,
     /// Whether the guide has the streaming page and its picture, in dark and light.
     streaming: bool,
+    /// Whether the guide has the page about playing together and its pictures, in dark and light.
+    coop: bool,
 }
 
 /// The first block of this language in a page of documentation.
@@ -63,19 +65,22 @@ impl Server {
             return None;
         };
         (!shots.is_empty()).then_some(())?;
+        let has = |page: &str, pictures: &[&str]| {
+            from.join("docs").join(page).is_file()
+                && pictures.iter().all(|id| {
+                    ["dark", "light"]
+                        .iter()
+                        .all(|mode| from.join(format!("docs/pictures/{id}-{mode}.webp")).is_file())
+                })
+        };
         Some(Self {
             docs: Docs::of_at(DIR_NAME, DOCS_BASE, SOURCE, docs)?,
             shots,
             compose,
             run,
             demo: from.join("demo/index.html").is_file(),
-            streaming: [
-                "docs/streaming.md",
-                "docs/pictures/streaming-dark.webp",
-                "docs/pictures/streaming-light.webp",
-            ]
-            .iter()
-            .all(|file| from.join(file).is_file()),
+            streaming: has("streaming.md", &["streaming"]),
+            coop: has("coop.md", &COOP.map(|(id, ..)| id)),
         })
     }
 
@@ -96,14 +101,15 @@ impl Server {
                 .map_err(|e| format!("{logo}: {e}"))?;
         }
         self.docs.write_at(DIR_NAME, DOCS_BASE, docs, out)?;
-        if self.streaming {
-            let to = out.join("server/docs/pictures");
-            fs::create_dir_all(&to).map_err(|e| format!("{}: {e}", to.display()))?;
-            for mode in ["dark", "light"] {
-                let file = format!("streaming-{mode}.webp");
-                fs::copy(from.join("docs/pictures").join(&file), to.join(&file))
-                    .map_err(|e| format!("{file}: {e}"))?;
-            }
+        let mut shown: Vec<&str> = Vec::new();
+        shown.extend(self.streaming.then_some("streaming"));
+        shown.extend(COOP.iter().filter(|_| self.coop).map(|(id, ..)| *id));
+        let to = out.join("server/docs/pictures");
+        fs::create_dir_all(&to).map_err(|e| format!("{}: {e}", to.display()))?;
+        for file in shown.iter().flat_map(|id| ["dark", "light"].map(|m| format!("{id}-{m}.webp")))
+        {
+            fs::copy(from.join("docs/pictures").join(&file), to.join(&file))
+                .map_err(|e| format!("{file}: {e}"))?;
         }
         let mut all = vec![("server/".to_owned(), self.landing())];
         all.extend(self.docs.pages_at(DOCS_BASE, SOURCE, "emuserver documentation", |page| {
@@ -163,6 +169,11 @@ impl Server {
         html + "</div></section>"
     }
 
+    /// Whether the site shows playing together.
+    pub fn coop(&self) -> bool {
+        self.coop
+    }
+
     fn landing(&self) -> String {
         let demo = if self.demo {
             "<a class=\"fe-btn fe-btn-main\" href=\"/server/demo/\">Try it now, here</a>"
@@ -177,7 +188,7 @@ impl Server {
 <p class="lead">Give it your game folders, open its address, and play. It is the emuforge app itself, running in the page, with your saves on every device.</p>
 <p class="dim">One container. Your games are only read, and it needs no BIOS files. Free and open source, always. It is <a href="/server/docs/releases/#what-alpha-means">in alpha</a>: it works, and it is new.</p>
 <div class="fe-actions">{demo}<a class="fe-btn" href="/server/docs/">Read the guide</a></div>
-{FEATURES}{stream_feature}</div>
+{FEATURES}{stream_feature}{coop_features}</div>
 </div>
 <div class="srv-run box" id="run"><h2>Run it</h2>
 <div class="tabs">
@@ -195,6 +206,7 @@ impl Server {
             esc(&self.compose),
             esc(&self.run),
             stream_feature = if self.streaming { STREAM_FEATURE } else { "" },
+            coop_features = if self.coop { COOP_FEATURES } else { "" },
         );
         if let Some(first) = self.shots.first() {
             let _ = write!(
@@ -205,21 +217,28 @@ impl Server {
                 shot_of("/server/showcase/", first, true, "shot-hero")
             );
         }
+        if self.coop {
+            main.push_str(TOGETHER);
+            for (at, (id, title, caption, size)) in COOP.iter().enumerate() {
+                if at == 1 {
+                    main.push_str("<div class=\"shot-grid\">");
+                }
+                main.push_str(&guide_shot(id, title, caption, *size));
+                if at == 2 {
+                    main.push_str("</div>");
+                }
+            }
+            main.push_str("</section>");
+        }
         main.push_str(&self.linked());
         if self.streaming {
-            let shot = Shot {
-                id: "streaming".into(),
-                category: None,
-                title: "A game streamed from the server".into(),
-                caption: "Apotris, with the stream's stats over it: encoded on the server's GPU, at the screen's size.".into(),
-                kind: "desktop".into(),
-                dark: "streaming-dark.webp".into(),
-                light: "streaming-light.webp".into(),
-                width: 1440,
-                height: 900,
-            };
             main.push_str(STREAMING);
-            main.push_str(&shot_of(&format!("{DOCS_BASE}pictures/"), &shot, false, ""));
+            main.push_str(&guide_shot(
+                "streaming",
+                "A game streamed from the server",
+                "Apotris, with the stream's stats over it: encoded on the server's GPU, at the screen's size.",
+                (1440, 900),
+            ));
             main.push_str("</section>");
         }
         main.push_str("<section class=\"fe-section\" aria-labelledby=\"srv-seen\"><h2 id=\"srv-seen\" class=\"part\">What it looks like</h2><div class=\"shot-grid\">");
@@ -232,7 +251,12 @@ impl Server {
             main.push_str(&shot_of("/server/showcase/", shot, false, ""));
         }
         main.push_str("</div></section>");
-        let next = if self.streaming { NEXT.replace(STREAMED_NEXT, "") } else { NEXT.to_owned() };
+        // With rooms in the guide, all of it is there.
+        let next = match (self.coop, self.streaming) {
+            (true, _) => String::new(),
+            (_, true) => NEXT.replace(STREAMED_NEXT, ""),
+            _ => NEXT.to_owned(),
+        };
         let _ = write!(main, "{AGENTS}{CLONE}</section>{next}");
         self.html(
             "/server/",
@@ -258,6 +282,79 @@ const FEATURES: &str = r#"<h2 class="srv-feat-head">Features enabled by vertical
 /// The feature that streaming adds, where the guide has it.
 const STREAM_FEATURE: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs/streaming/">Stream from your server</a></h3><p>Xbox and N64 on a phone: the server's GPU runs and encodes the game, through Selkies.</p></div>
 "#;
+
+/// The features of playing together, where the guide has them, and of the sign-in that came with it.
+const COOP_FEATURES: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs/coop/">Play together</a></h3><p>Four play one game from anywhere, each on their own screen, and more can watch.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/coop/#webcams-and-voices">Webcams, voices and chat</a></h3><p>See and hear each other under the game, in the browser and in the app.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/coop/#the-bar">Change the game, keep the room</a></h3><p>The host picks the next one from the library. Everyone stays, with their controllers.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/reverse-proxy/#invite-a-friend">A friend needs only a link</a></h3><p>No account and no app. It opens your room, and nothing else on your server.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/signin/">Sign in your way</a></h3><p>With a key, with accounts that you have through OpenID Connect, or with your proxy's.</p></div>
+"#;
+
+/// Playing together, before its pictures.
+const TOGETHER: &str = r#"<section class="fe-section srv-coop" aria-labelledby="srv-coop"><h2 id="srv-coop" class="part">Play together</h2>
+<p><b>Co-op</b> starts a game in a room on your server. Everyone sees the same game, on whatever they have: a browser, the emuforge app, a phone. The people are under it, with their webcams and voices.</p>
+<ul class="points">
+<li><b>Everybody finds it.</b> A red LIVE light blinks on the home screen of everyone with a profile: press it, and ask to play or to watch. A friend outside your home gets a link, and needs neither an account nor the app.</li>
+<li><b>The host runs the room.</b> Drag a controller onto somebody's tile and they play. Change the game, and everyone stays, with their controllers.</li>
+<li><b>Talk as you play.</b> Webcams, voices and a chat are part of the room, and go through your own server. Nobody else has them.</li>
+</ul>
+<p class="fe-actions"><a class="fe-btn" href="/server/docs/coop/">How playing together works</a></p>
+"#;
+
+/// The guide's pictures of a room: their names, titles, captions and sizes. The second and the third are side by side.
+const COOP: [(&str, &str, &str, (u32, u32)); 4] = [
+    (
+        "coop",
+        "Four people in one N64 game",
+        "N64brew Game Jam 2024 runs on the server. Ann hosts in a browser, Sam and Lou came by a link, and Max plays in the app. Their webcams are drawn for this picture.",
+        (1440, 900),
+    ),
+    (
+        "coop-rooms",
+        "Live rooms",
+        "Who plays what now, and a free controller to ask for.",
+        (1440, 900),
+    ),
+    (
+        "coop-games",
+        "The next game, with everyone still there",
+        "The host picks it from the server's library, over the game that plays.",
+        (1440, 900),
+    ),
+    (
+        "coop-phone",
+        "The same room in the app",
+        "On a phone held sideways, with a gamepad. The chat and the people are the same.",
+        (1864, 860),
+    ),
+];
+
+/// Playing together, as the app's own page has it.
+pub fn in_the_app() -> String {
+    let (id, title, caption, size) = COOP[3];
+    format!(
+        "<section class=\"fe-section srv-coop\" aria-labelledby=\"fe-coop\"><h2 id=\"fe-coop\" class=\"part\">Play together</h2>\
+         <p>With <a href=\"/server/\">emuserver</a> at home, the app plays its library, streams the games that run there, and joins rooms: four players in one game, in the app and in browsers, with webcams, voices and a chat. A friend's invite link opens in the app too. <a href=\"/server/docs/coop/\">How playing together works</a>.</p>{}</section>",
+        guide_shot(id, title, caption, size)
+    )
+}
+
+/// A picture of the guide's, in dark and light.
+fn guide_shot(id: &str, title: &str, caption: &str, (width, height): (u32, u32)) -> String {
+    let shot = Shot {
+        id: id.into(),
+        category: None,
+        title: title.into(),
+        caption: caption.into(),
+        kind: "desktop".into(),
+        dark: format!("{id}-dark.webp"),
+        light: format!("{id}-light.webp"),
+        width,
+        height,
+    };
+    shot_of(&format!("{DOCS_BASE}pictures/"), &shot, false, "")
+}
 
 /// How a game streams from the server, and whose streaming it is.
 const STREAMING: &str = r#"<section class="fe-section srv-stream" aria-labelledby="srv-stream"><h2 id="srv-stream" class="part">Streamed from your server</h2>
@@ -415,6 +512,33 @@ mod tests {
             out.join("server/docs/pictures/streaming-light.webp").is_file(),
             "both of its pictures"
         );
+        assert!(
+            !landing.contains("Play together")
+                && !out.join("server/docs/pictures/coop-dark.webp").exists()
+        );
+        assert!(landing.contains("What comes next"));
+
+        // Rooms are shown with their page and every picture of it, and not with a part of them.
+        write("docs/coop.md", "x");
+        for (id, ..) in COOP {
+            assert!(!Server::load(&dir).expect("a release").coop(), "{id} is missing");
+            for mode in ["dark", "light"] {
+                write(&format!("docs/pictures/{id}-{mode}.webp"), "x");
+            }
+        }
+        let rooms = Server::load(&dir).expect("a release");
+        assert!(rooms.coop());
+        let landing = rooms.landing();
+        assert!(
+            landing.contains("id=\"srv-coop\"") && landing.contains("href=\"/server/docs/coop/\"")
+        );
+        assert!(!landing.contains("What comes next"), "all of it is there");
+        rooms.pages(&dir, &out).unwrap();
+        for (id, ..) in COOP {
+            assert!(landing.contains(&format!("/server/docs/pictures/{id}-dark.webp")));
+            assert!(out.join(format!("server/docs/pictures/{id}-light.webp")).is_file());
+        }
+        assert!(in_the_app().contains("/server/docs/pictures/coop-phone-dark.webp"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

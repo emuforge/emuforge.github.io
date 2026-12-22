@@ -1036,4 +1036,4 @@ footer {
 .fe-hero .srv-logo { max-height: 88px; margin-bottom: 20px; }
 .srv-selkies { display: flex; gap: 14px; align-items: center; margin: 18px 0; }
 .srv-selkies img { flex: none; display: block; }
-.srv-stream .shot { margin-top: 18px; }
+.srv-stream .shot, .srv-coop > .shot, .srv-coop .shot-grid { margin-top: 22px; }
