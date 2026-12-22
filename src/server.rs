@@ -287,7 +287,7 @@ const STREAM_FEATURE: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs
 const COOP_FEATURES: &str = r#"<div class="fe-pillar"><h3><a href="/server/docs/coop/">Play together</a></h3><p>Four play one game from anywhere, each on their own screen, and more can watch.</p></div>
 <div class="fe-pillar"><h3><a href="/server/docs/coop/#webcams-and-voices">Webcams, voices and chat</a></h3><p>See and hear each other under the game, in the browser and in the app.</p></div>
 <div class="fe-pillar"><h3><a href="/server/docs/coop/#the-bar">Change the game, keep the room</a></h3><p>The host picks the next one from the library. Everyone stays, with their controllers.</p></div>
-<div class="fe-pillar"><h3><a href="/server/docs/reverse-proxy/#invite-a-friend">A friend needs only a link</a></h3><p>No account and no app. It opens your room, and nothing else on your server.</p></div>
+<div class="fe-pillar"><h3><a href="/server/docs/internet/#invite-a-friend">A friend needs only a link</a></h3><p>No account and no app. It opens your room, and nothing else on your server.</p></div>
 <div class="fe-pillar"><h3><a href="/server/docs/signin/">Sign in your way</a></h3><p>With a key, with accounts that you have through OpenID Connect, or with your proxy's.</p></div>
 "#;
 
