@@ -326,7 +326,7 @@ const COOP: [(&str, &str, &str, (u32, u32)); 4] = [
     (
         "coop",
         "Four people in one N64 game",
-        "N64brew Game Jam 2024 runs on the server. Ann hosts in a browser, Sam and Lou came by a link, and Max plays in the app. Their webcams are drawn for this picture.",
+        "N64brew Game Jam 2024 runs on the server. Dan hosts in a browser, Sam and Lou came by a link, and Max plays in the app. Their webcams are drawn for this picture.",
         (1440, 900),
     ),
     (
